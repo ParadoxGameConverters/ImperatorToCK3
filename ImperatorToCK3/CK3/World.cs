@@ -498,11 +498,8 @@ internal sealed class World {
 		}
 
 		Logger.Info("No indication of Manichaeism spreading in Imperator save, removing Manichaeism from CK3...");
-		HashSet<string> ck3ManicheanFaithIds = ["manichean", "mingism"];
 		var ck3BookmarkDate = config.CK3BookmarkDate;
-		var manichaeanProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && ck3ManicheanFaithIds.Contains(faithId))
-			.ToHashSet();
+		var manichaeanProvinces = GetManichaeanProvinces(Provinces, ck3BookmarkDate);
 
 		UseNeighborProvincesToConvertProvincesOfReligion(manichaeanProvinces, ck3BookmarkDate);
 		UseClosestProvincesToConvertProvincesOfReligion(manichaeanProvinces, ck3BookmarkDate);
@@ -512,6 +509,22 @@ internal sealed class World {
 			Logger.Warn($"{manichaeanProvinces.Count} Manichaean provinces left after removing Manichaeism: " +
 			            $"{string.Join(", ", manichaeanProvinces.Select(p => p.Id))}");
 		}
+	}
+
+	internal static HashSet<Province> GetManichaeanProvinces(IEnumerable<Province> provinces, Date date) {
+		return provinces
+			.Where(province => IsProvinceOfFaithOrRite(province, date, manichaeanFaithOrRiteIds))
+			.ToHashSet();
+	}
+
+	private static bool IsProvinceOfFaithOrRite(Province province, Date date, IReadOnlySet<string> faithOrRiteIds) {
+		var faithId = province.GetFaithId(date);
+		if (!string.IsNullOrEmpty(faithId) && faithOrRiteIds.Contains(faithId)) {
+			return true;
+		}
+
+		var riteId = province.GetRiteId(date);
+		return !string.IsNullOrEmpty(riteId) && faithOrRiteIds.Contains(riteId);
 	}
 
 	private void DetermineCK3BookmarkDate(Imperator.World irWorld, Configuration config) {
@@ -1572,6 +1585,7 @@ internal sealed class World {
 		}
 	}
 
+	private static readonly HashSet<string> manichaeanFaithOrRiteIds = ["manichaean_faith", "manichean", "mingism"];
 	private readonly DeathReasonMapper deathReasonMapper = new();
 	private readonly DefiniteFormMapper definiteFormMapper = new(Path.Combine("configurables", "definite_form_names.txt"));
 	private readonly NicknameMapper nicknameMapper = new(Path.Combine("configurables", "nickname_map.txt"));
