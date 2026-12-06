@@ -1,4 +1,5 @@
 using commonItems;
+using commonItems.Collections;
 using commonItems.Colors;
 using commonItems.Mods;
 using AwesomeAssertions;
@@ -10,9 +11,14 @@ using ImperatorToCK3.CommonUtils;
 using ImperatorToCK3.Imperator.Pops;
 using ImperatorToCK3.Mappers.HolySiteEffect;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Xunit;
+using ImperatorDeity = ImperatorToCK3.Imperator.Religions.Deity;
+using ImperatorProvince = ImperatorToCK3.Imperator.Provinces.Province;
+using ImperatorReligion = ImperatorToCK3.Imperator.Religions.Religion;
+using ImperatorReligionCollection = ImperatorToCK3.Imperator.Religions.ReligionCollection;
 using ReligionCollection = ImperatorToCK3.CK3.Religions.ReligionCollection;
 
 namespace ImperatorToCK3.UnitTests.CK3.Religions;
@@ -159,7 +165,7 @@ public class ReligionCollectionTests {
 		religions.DetermineHolySites(
 			provinces,
 			imperatorReligions,
-			new HolySiteEffectMapper("TestFiles/HolySiteEffectMapperTests/mappings.txt"),
+			new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
 			new Date("476.1.1")
 		);
 
@@ -623,5 +629,185 @@ public class ReligionCollectionTests {
 				Directory.Delete(tempRoot, recursive: true);
 			}
 		}
+	}
+
+	[Fact]
+	public void MostPopulousProvinceSiteUsesUnusedDeityOfItsReligion() {
+		var imperatorReligions = new ImperatorReligionCollection(new ScriptValueCollection());
+		imperatorReligions.AddOrReplace(new ImperatorReligion("test_religion", new OrderedDictionary<string, double>()));
+		AddDeity(imperatorReligions, "religion_deity1", "test_religion", "discipline", 0.2);
+		AddDeity(imperatorReligions, "religion_deity2", "test_religion", "discipline", 0.4);
+
+		var holySiteProvince = CreateImperatorProvince(1, popCount: 1, holySiteId: 1);
+		var mostPopulousProvince = CreateImperatorProvince(5, popCount: 10, religionId: "test_religion");
+		var provinces = new ProvinceCollection {
+			CreateCk3Province(1, holySiteProvince),
+			CreateCk3Province(5, mostPopulousProvince),
+		};
+		var titles = CreateHolySiteTestTitles(
+			"c_county1={ b_barony1={province=1} } c_county5={ b_barony5={province=5} }");
+		var (religions, _) = CreateHolySiteTestReligions(titles);
+
+		religions.DetermineHolySites(
+			provinces,
+			imperatorReligions,
+			new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
+			new Date("476.1.1")
+		);
+
+		var site = religions.HolySites["IRtoCK3_b_barony5_ck3Faith"];
+		Assert.Equal(2f, site.FaithCharacterModifier["knight_effectiveness_mult"]);
+	}
+
+	[Fact]
+	public void MostPopulousProvinceSiteUsesLeastUsedDeityWhenAllAreUsed() {
+		var imperatorReligions = new ImperatorReligionCollection(new ScriptValueCollection());
+		imperatorReligions.AddOrReplace(new ImperatorReligion("test_religion", new OrderedDictionary<string, double>()));
+		AddDeity(imperatorReligions, "deity_a", "test_religion", "discipline", 0.1);
+		AddDeity(imperatorReligions, "deity_b", "test_religion", "discipline", 0.2);
+		AddDeity(imperatorReligions, "deity_c", "test_religion", "discipline", 0.3);
+		imperatorReligions.LoadHolySiteDatabase(new BufferedReader("""
+			deities_database = {
+				1 = { deity="deity_a" }
+				2 = { deity="deity_a" }
+				3 = { deity="deity_b" }
+				4 = { deity="deity_c" }
+			}
+			"""));
+
+		var provinces = new ProvinceCollection();
+		var dynamicTitles = new System.Text.StringBuilder();
+		for (ulong id = 1; id <= 4; ++id) {
+			var imperatorProvince = CreateImperatorProvince(id, popCount: 1, holySiteId: id);
+			provinces.Add(CreateCk3Province(id, imperatorProvince));
+			dynamicTitles.Append($"c_county{id}={{ b_barony{id}={{province={id}}} }} ");
+		}
+		var mostPopulousProvince = CreateImperatorProvince(5, popCount: 10, religionId: "test_religion");
+		provinces.Add(CreateCk3Province(5, mostPopulousProvince));
+		dynamicTitles.Append("c_county5={ b_barony5={province=5} }");
+
+		var titles = CreateHolySiteTestTitles(dynamicTitles.ToString());
+		var (religions, _) = CreateHolySiteTestReligions(titles);
+
+		religions.DetermineHolySites(
+			provinces,
+			imperatorReligions,
+			new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
+			new Date("476.1.1")
+		);
+
+		var site = religions.HolySites["IRtoCK3_b_barony5_ck3Faith"];
+		Assert.Equal(2f, site.FaithCharacterModifier["knight_effectiveness_mult"]);
+	}
+
+	[Fact]
+	public void MostPopulousProvinceSiteFallsBackToReligionModifiersWhenReligionHasNoDeities() {
+		var imperatorReligions = new ImperatorReligionCollection(new ScriptValueCollection());
+		imperatorReligions.AddOrReplace(new ImperatorReligion(
+			"test_religion",
+			new OrderedDictionary<string, double> { { "discipline", 0.3 } }));
+
+		var holySiteProvince = CreateImperatorProvince(1, popCount: 1, holySiteId: 1);
+		var mostPopulousProvince = CreateImperatorProvince(5, popCount: 10, religionId: "test_religion");
+		var provinces = new ProvinceCollection {
+			CreateCk3Province(1, holySiteProvince),
+			CreateCk3Province(5, mostPopulousProvince),
+		};
+		var titles = CreateHolySiteTestTitles(
+			"c_county1={ b_barony1={province=1} } c_county5={ b_barony5={province=5} }");
+		var (religions, _) = CreateHolySiteTestReligions(titles);
+
+		religions.DetermineHolySites(
+			provinces,
+			imperatorReligions,
+			new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
+			new Date("476.1.1")
+		);
+
+		var site = religions.HolySites["IRtoCK3_b_barony5_ck3Faith"];
+		Assert.Equal(3f, site.FaithCharacterModifier["knight_effectiveness_mult"]);
+	}
+
+	[Fact]
+	public void HolySitesSharingAnImperatorHolySiteAreDeduplicated() {
+		var imperatorReligions = new ImperatorReligionCollection(new ScriptValueCollection());
+		var imperatorHolySite = CreateImperatorProvince(1, popCount: 5, holySiteId: 1);
+		var provinces = new ProvinceCollection {
+			CreateCk3Province(1, imperatorHolySite),
+			CreateCk3Province(2, imperatorHolySite),
+		};
+		var titles = CreateHolySiteTestTitles(
+			"c_county1={ b_barony1={province=1} } c_county2={ b_barony2={province=2} }");
+		var (religions, _) = CreateHolySiteTestReligions(titles);
+
+		religions.DetermineHolySites(
+			provinces,
+			imperatorReligions,
+			new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
+			new Date("476.1.1")
+		);
+
+		religions.HolySites.ContainsKey("IRtoCK3_b_barony1_ck3Faith").Should().BeTrue();
+		religions.HolySites.ContainsKey("IRtoCK3_b_barony2_ck3Faith").Should().BeFalse();
+	}
+
+	private (ReligionCollection religions, Faith faith) CreateHolySiteTestReligions(Title.LandedTitles titles) {
+		var religions = new ReligionCollection(titles);
+		religions.LoadHolySites(ck3ModFS);
+		religions.LoadReligions(ck3ModFS, colorFactory);
+		religions.LoadReplaceableHolySites("TestFiles/configurables/replaceable_holy_sites.txt");
+
+		var faith = religions.GetFaith("ck3Faith");
+		Assert.NotNull(faith);
+		return (religions, faith);
+	}
+
+	private static Title.LandedTitles CreateHolySiteTestTitles(string dynamicTitles) {
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(new BufferedReader(string.Join(
+			" ",
+			dynamicTitles,
+			"c_site_county1={ b_site_barony1={province=8} }",
+			"c_site_county2={ b_site_barony2={province=9} }",
+			"c_site_county3={ b_site_barony3={province=10} }",
+			"c_site_county4={ b_site_barony4={province=11} }",
+			"c_site_county5={ b_site_barony5={province=12} }"
+		)), colorFactory);
+		return titles;
+	}
+
+	private static ImperatorProvince CreateImperatorProvince(
+		ulong id,
+		int popCount,
+		string? religionId = null,
+		ulong? holySiteId = null
+	) {
+		var province = new ImperatorProvince(id) { ReligionId = religionId ?? string.Empty };
+		for (int i = 0; i < popCount; ++i) {
+			var popId = (ulong)HashCode.Combine(id, i);
+			province.Pops.Add(popId, new Pop(popId));
+		}
+		if (holySiteId is not null) {
+			province.HolySiteId = holySiteId;
+		}
+		return province;
+	}
+
+	private static Province CreateCk3Province(ulong id, ImperatorProvince primaryProvince) {
+		var province = new Province(id) { PrimaryImperatorProvince = primaryProvince };
+		province.SetFaithId("ck3Faith", date: null);
+		return province;
+	}
+
+	private static void AddDeity(
+		ImperatorReligionCollection religions,
+		string id,
+		string religionId,
+		string modifier,
+		double value
+	) {
+		var deityReader = new BufferedReader(
+			$"religion = {religionId} passive_modifier = {{ {modifier} = {value.ToString(System.Globalization.CultureInfo.InvariantCulture)} }}");
+		religions.Deities.AddOrReplace(new ImperatorDeity(id, deityReader, new ScriptValueCollection()));
 	}
 }

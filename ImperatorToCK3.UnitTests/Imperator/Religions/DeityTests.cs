@@ -16,6 +16,14 @@ public class DeityTests {
 		var deity = new Deity("test_deity", new BufferedReader(), new ScriptValueCollection());
 
 		Assert.Equal("test_deity", deity.Id);
+		Assert.Null(deity.ReligionId);
+	}
+
+	[Fact]
+	public void ReligionIsRead() {
+		var deity = new Deity("test_deity", new BufferedReader("religion = roman_pantheon"), new ScriptValueCollection());
+
+		Assert.Equal("roman_pantheon", deity.ReligionId);
 	}
 
 	[Fact]

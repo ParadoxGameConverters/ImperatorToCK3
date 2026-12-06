@@ -1,6 +1,6 @@
-deity1 = {}
-deity2 = {}
-deity3 = {}
+deity1 = { religion = roman_pantheon }
+deity2 = { religion = roman_pantheon }
+deity3 = { religion = judaism }
 deity4 = {}
 deity5 = {}
 deity6 = {}
