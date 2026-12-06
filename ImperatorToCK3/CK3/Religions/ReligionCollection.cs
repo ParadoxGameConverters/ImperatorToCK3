@@ -15,6 +15,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using ImperatorDeity = ImperatorToCK3.Imperator.Religions.Deity;
+using ImperatorProvince = ImperatorToCK3.Imperator.Provinces.Province;
 using ProvinceCollection = ImperatorToCK3.CK3.Provinces.ProvinceCollection;
 
 namespace ImperatorToCK3.CK3.Religions;
@@ -611,7 +613,7 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		return null;
 	}
 
-	private static Imperator.Provinces.Province? GetImperatorProvinceForBarony(Title barony, ProvinceCollection ck3Provinces) {
+	private static ImperatorProvince? GetImperatorProvinceForBarony(Title barony, ProvinceCollection ck3Provinces) {
 		var provinceId = barony.ProvinceId;
 		if (provinceId is null) {
 			return null;
@@ -619,7 +621,22 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		if (!ck3Provinces.TryGetValue(provinceId.Value, out var province)) {
 			return null;
 		}
-		return province.PrimaryImperatorProvince;
+
+		// A CK3 province can represent multiple Imperator provinces. Prefer the one that is a holy site,
+		// otherwise use the primary source province as before.
+		return GetHolySiteImperatorProvince(province) ?? province.PrimaryImperatorProvince;
+	}
+
+	private static ImperatorProvince? GetHolySiteImperatorProvince(Province ck3Province) {
+		var primaryImperatorProvince = ck3Province.PrimaryImperatorProvince;
+		if (primaryImperatorProvince is { IsHolySite: true }) {
+			return primaryImperatorProvince;
+		}
+
+		return ck3Province.ImperatorProvinces
+			.Where(imperatorProvince => imperatorProvince.IsHolySite)
+			.OrderBy(imperatorProvince => imperatorProvince.Id)
+			.FirstOrDefault();
 	}
 
 	private HolySite GenerateHolySiteForBarony(
@@ -627,7 +644,8 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		Faith ck3Faith,
 		ProvinceCollection ck3Provinces,
 		Imperator.Religions.ReligionCollection imperatorReligions,
-		HolySiteEffectMapper holySiteEffectMapper
+		HolySiteEffectMapper holySiteEffectMapper,
+		Dictionary<string, int> deityUsageCounts
 	) {
 		var imperatorProvince = GetImperatorProvinceForBarony(barony, ck3Provinces);
 		if (imperatorProvince is null) {
@@ -639,10 +657,19 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		var deity = imperatorProvince.GetHolySiteDeity(imperatorReligions);
 		if (deity is not null) {
 			imperatorModifiers = new(deity.PassiveModifiers);
+			IncrementDeityUsage(deityUsageCounts, deity);
+			Logger.Debug($"Holy site in {barony.Id} for {ck3Faith.Id} uses Imperator holy site deity {deity.Id}.");
 		} else {
 			var religion = imperatorProvince.GetReligion(imperatorReligions);
 			if (religion is not null) {
-				imperatorModifiers = new(religion.Modifiers);
+				var religionDeity = PickDeityForReligion(religion.Id, imperatorReligions, deityUsageCounts);
+				if (religionDeity is not null) {
+					imperatorModifiers = new(religionDeity.PassiveModifiers);
+					Logger.Debug($"Holy site in {barony.Id} for {ck3Faith.Id} uses Imperator religion deity {religionDeity.Id}.");
+				} else {
+					imperatorModifiers = new(religion.Modifiers);
+					Logger.Debug($"Holy site in {barony.Id} for {ck3Faith.Id} uses Imperator religion {religion.Id} modifiers.");
+				}
 			} else {
 				Logger.Warn($"No Imperator religion or deity found for holy site generated in {barony} for {ck3Faith.Id}!");
 				imperatorModifiers = new();
@@ -652,6 +679,41 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		return new HolySite(barony, ck3Faith, landedTitles, imperatorModifiers, holySiteEffectMapper);
 	}
 
+	private static void IncrementDeityUsage(Dictionary<string, int> deityUsageCounts, ImperatorDeity deity) {
+		deityUsageCounts[deity.Id] = deityUsageCounts.GetValueOrDefault(deity.Id) + 1;
+	}
+
+	private static ImperatorDeity? PickDeityForReligion(
+		string religionId,
+		Imperator.Religions.ReligionCollection imperatorReligions,
+		Dictionary<string, int> deityUsageCounts
+	) {
+		var deities = imperatorReligions.GetDeitiesForReligion(religionId)
+			.Where(deity => deity.PassiveModifiers.Count > 0)
+			.ToList();
+		if (deities.Count == 0) {
+			return null;
+		}
+
+		// Prefer a deity that hasn't been used by another dynamic holy site yet.
+		var selectedDeity = deities.FirstOrDefault(deity => deityUsageCounts.GetValueOrDefault(deity.Id) == 0);
+		if (selectedDeity is null) {
+			// All deities have been used; pick the least-used one, keeping load order as a tie-break.
+			selectedDeity = deities[0];
+			int leastUsage = deityUsageCounts.GetValueOrDefault(selectedDeity.Id);
+			foreach (var candidate in deities.Skip(1)) {
+				int candidateUsage = deityUsageCounts.GetValueOrDefault(candidate.Id);
+				if (candidateUsage < leastUsage) {
+					selectedDeity = candidate;
+					leastUsage = candidateUsage;
+				}
+			}
+		}
+
+		IncrementDeityUsage(deityUsageCounts, selectedDeity);
+		return selectedDeity;
+	}
+
 	public void DetermineHolySites(
 		ProvinceCollection ck3Provinces,
 		Imperator.Religions.ReligionCollection imperatorReligions,
@@ -659,6 +721,7 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		Date date
 	) {
 		var provincesByFaith = GetProvincesFromImperatorByFaith(ck3Provinces, date);
+		var deityUsageCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
 		foreach (var faith in Faiths) {
 			if (!ReplaceableHolySitesByFaith.TryGetValue(faith.Id, out var replaceableSiteIds)) {
@@ -684,7 +747,8 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 							faith,
 							ck3Provinces,
 							imperatorReligions,
-							holySiteEffectMapper
+							holySiteEffectMapper,
+							deityUsageCounts
 						);
 						if (HolySites.ContainsKey(newHolySiteInSameBarony.Id)) {
 							Logger.Warn($"Created duplicate holy site: {newHolySiteInSameBarony.Id}!");
@@ -705,7 +769,8 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 						faith,
 						ck3Provinces,
 						imperatorReligions,
-						holySiteEffectMapper
+						holySiteEffectMapper,
+						deityUsageCounts
 					);
 					if (HolySites.ContainsKey(replacementSite.Id)) {
 						Logger.Warn($"Created duplicate holy site: {replacementSite.Id}!");
@@ -895,10 +960,10 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		Province? bestWithout = null;
 		int bestWithoutPop = -1;
 		foreach (var p in faithTerritories) {
-			if (p.ImperatorProvinces.Any(irProv => irProv.IsHolySite)) {
+			if (GetHolySiteImperatorProvince(p) is not null) {
 				withHolySite.Add(p);
 			} else {
-				var pop = p.PrimaryImperatorProvince!.GetPopCount();
+				var pop = GetProvincePopCount(p);
 				if (pop > bestWithoutPop) {
 					bestWithoutPop = pop;
 					bestWithout = p;
@@ -906,9 +971,16 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 			}
 		}
 
-		// Take the top 4 territories with a holy site (sort only the holy-site subset).
+		// A single Imperator holy site can map to multiple CK3 provinces and baronies.
+		// Keep only the most populated CK3 province for each Imperator holy site.
 		var selectedDynamicSites = withHolySite
-			.OrderByDescending(p => p.PrimaryImperatorProvince!.GetPopCount())
+			.GroupBy(p => GetHolySiteImperatorProvince(p)!.Id)
+			.Select(group => group
+				.OrderByDescending(GetProvincePopCount)
+				.ThenBy(p => p.Id)
+				.First())
+			.OrderByDescending(GetProvincePopCount)
+			.ThenBy(p => p.Id)
 			.Take(4)
 			.ToList();
 
@@ -922,4 +994,6 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 			.Where(t=>t is not null)!
 			.ToList<Title>();
 	}
+
+	private static int GetProvincePopCount(Province province) => province.PrimaryImperatorProvince?.GetPopCount() ?? 0;
 }
