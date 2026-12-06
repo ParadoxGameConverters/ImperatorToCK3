@@ -457,14 +457,21 @@ internal sealed class World {
 
 	private void RemoveIslamFromMapIfNotInImperator(Imperator.World irWorld, Configuration config) {
 		// Check if any muslim religion exists in Imperator. Otherwise, remove Islam from the entire CK3 map.
-		var possibleMuslimReligionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "muslim", "islam", "sunni", "shiite" };
-		var muslimReligionExists = irWorld.Religions.Any(r => possibleMuslimReligionIds.Contains(r.Id));
+		var muslimReligionExists = irWorld.Religions.Any(r => IsImperatorMuslimReligionId(r.Id));
 		if (muslimReligionExists) {
 			Logger.Info("Found muslim religion in Imperator save, keeping Islam in CK3.");
 		} else {
 			RemoveIslam(config);
 		}
 		Logger.IncrementProgress();
+	}
+
+	internal static bool IsImperatorMuslimReligionId(string? religionId) {
+		return !string.IsNullOrEmpty(religionId) && imperatorMuslimReligionIds.Contains(religionId);
+	}
+
+	internal static bool IsImperatorChristianReligionId(string? religionId) {
+		return !string.IsNullOrEmpty(religionId) && imperatorChristianReligionIds.Contains(religionId);
 	}
 
 	private void HandleChristianity(Imperator.World irWorld, Configuration config) {
@@ -474,7 +481,7 @@ internal sealed class World {
 			return;
 		}
 
-		bool irChristianityExists = irWorld.Religions.Any(r => r.Id.Equals("christianity", StringComparison.OrdinalIgnoreCase));
+		bool irChristianityExists = irWorld.Religions.Any(r => IsImperatorChristianReligionId(r.Id));
 		if (irChristianityExists) {
 			Date nestorianSchismDate = new(432, 10, 30); // should match @after_nestorian_schism value from religion_map.txt
 			Date chalcedonianSchismDate = new(451, 8, 25); // should match @after_chalcedon value from religion_map.txt
@@ -512,8 +519,24 @@ internal sealed class World {
 	}
 
 	internal static HashSet<Province> GetManichaeanProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, manichaeanFaithOrRiteIds);
+	}
+
+	internal static HashSet<Province> GetMiaphysiteProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, miaphysiteFaithOrRiteIds);
+	}
+
+	internal static HashSet<Province> GetNestorianProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, nestorianFaithOrRiteIds);
+	}
+
+	private static HashSet<Province> GetProvincesOfFaithOrRite(
+		IEnumerable<Province> provinces,
+		Date date,
+		IReadOnlySet<string> faithOrRiteIds
+	) {
 		return provinces
-			.Where(province => IsProvinceOfFaithOrRite(province, date, manichaeanFaithOrRiteIds))
+			.Where(province => IsProvinceOfFaithOrRite(province, date, faithOrRiteIds))
 			.ToHashSet();
 	}
 
@@ -525,6 +548,12 @@ internal sealed class World {
 
 		var riteId = province.GetRiteId(date);
 		return !string.IsNullOrEmpty(riteId) && faithOrRiteIds.Contains(riteId);
+	}
+
+	internal static string GetPreferredChristianFaithId(Religion christianity) {
+		return christianReplacementFaithIds
+			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
+			.FirstOrDefault(faith => faith is not null)?.Id ?? christianity.Faiths.First().Id;
 	}
 
 	private void DetermineCK3BookmarkDate(Imperator.World irWorld, Configuration config) {
@@ -1240,15 +1269,9 @@ internal sealed class World {
 	private void ReplaceMiaphysiteChristianityWithNiceneChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Replacing Miaphysite Christianity with Nicene Christianity...");
 
-		HashSet<string> miaphysiteFaithIds = ["coptic", "armenian_apostolic"];
-		var miaphysiteProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && miaphysiteFaithIds.Contains(faithId))
-			.ToArray();
+		var miaphysiteProvinces = GetMiaphysiteProvinces(Provinces, ck3BookmarkDate);
 
-		string[] replacementFaithIds = ["nicene", "chalcedonian", "orthodox", "catholic"];
-		var bestReplacementFaithId = replacementFaithIds
-			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
-			.FirstOrDefault(f => f is not null)?.Id ?? christianity.Faiths.First().Id;
+		var bestReplacementFaithId = GetPreferredChristianFaithId(christianity);
 
 		foreach (var province in miaphysiteProvinces) {
 			province.SetFaithIdAndOverrideExistingEntries(bestReplacementFaithId);
@@ -1258,15 +1281,9 @@ internal sealed class World {
 	private void ReplaceNestorianChristianityWithNiceneChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Replacing Nestorian Christianity with Nicene Christianity...");
 
-		HashSet<string> nestorianFaithIds = ["nestorian", "indian_catholic"]; // indian_catholic is from RoA
-		var nestorianProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && nestorianFaithIds.Contains(faithId))
-			.ToArray();
+		var nestorianProvinces = GetNestorianProvinces(Provinces, ck3BookmarkDate);
 
-		string[] replacementFaithIds = ["nicene", "chalcedonian", "orthodox", "catholic"];
-		var bestReplacementFaithId = replacementFaithIds
-			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
-			.FirstOrDefault(f => f is not null)?.Id ?? christianity.Faiths.First().Id;
+		var bestReplacementFaithId = GetPreferredChristianFaithId(christianity);
 
 		foreach (var province in nestorianProvinces) {
 			province.SetFaithIdAndOverrideExistingEntries(bestReplacementFaithId);
@@ -1586,6 +1603,22 @@ internal sealed class World {
 	}
 
 	private static readonly HashSet<string> manichaeanFaithOrRiteIds = ["manichaean_faith", "manichean", "mingism"];
+	private static readonly HashSet<string> miaphysiteFaithOrRiteIds = ["miaphysitism", "miaphysite", "coptic", "coptic_rite", "armenian_apostolic"];
+	private static readonly HashSet<string> nestorianFaithOrRiteIds = ["nestorian", "indian_catholic"];
+	// christian_faith is the vanilla Chalcedonian faith; nicene/chalcedonian come from TFE and are preferred when available.
+	private static readonly string[] christianReplacementFaithIds = ["nicene", "chalcedonian", "christian_faith", "orthodox", "catholic"];
+
+	// Imperator religion IDs that represent Christianity. A save may use only one of these instead of
+	// the generic "christianity" religion, so all of them must be recognized before Christianity is removed.
+	private static readonly HashSet<string> imperatorChristianReligionIds = new(StringComparer.OrdinalIgnoreCase) {
+		"christianity", "christian", "catholic", "orthodox", "apostolic", "arian", "arianist",
+		"coptic", "nestorian", "insular", "iconoclast",
+	};
+
+	// Imperator religion IDs that represent Islam. Keep in sync with the Islamic religions in religion_map.txt.
+	private static readonly HashSet<string> imperatorMuslimReligionIds = new(StringComparer.OrdinalIgnoreCase) {
+		"muslim", "islam", "ashari", "maturidi", "sunni", "shiite", "ismaili", "ibadi", "kharijite", "azariqa",
+	};
 	private readonly DeathReasonMapper deathReasonMapper = new();
 	private readonly DefiniteFormMapper definiteFormMapper = new(Path.Combine("configurables", "definite_form_names.txt"));
 	private readonly NicknameMapper nicknameMapper = new(Path.Combine("configurables", "nickname_map.txt"));
