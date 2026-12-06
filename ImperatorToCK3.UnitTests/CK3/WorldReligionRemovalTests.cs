@@ -59,17 +59,23 @@ public class WorldReligionRemovalTests {
 	public void GetMiaphysiteProvincesMatchesCurrentFaithAndRites() {
 		var miaphysitism = MakeProvince(1, faithId: "miaphysitism");
 		var copticRite = MakeProvince(2, riteId: "coptic_rite");
-		var armenianApostolic = MakeProvince(3, faithId: "armenian_apostolic");
-		var legacyCoptic = MakeProvince(4, faithId: "coptic");
-		var catholic = MakeProvince(5, faithId: "catholic");
+		var antiochianRite = MakeProvince(3, riteId: "antiochian_rite");
+		var ethiopianRite = MakeProvince(4, riteId: "ethiopian_rite");
+		var armenianRite = MakeProvince(5, riteId: "armenian_rite");
+		var armenianApostolic = MakeProvince(6, faithId: "armenian_apostolic");
+		var legacyCoptic = MakeProvince(7, faithId: "coptic");
+		var catholic = MakeProvince(8, faithId: "catholic");
 
 		var result = World.GetMiaphysiteProvinces(
-			[miaphysitism, copticRite, armenianApostolic, legacyCoptic, catholic],
+			[miaphysitism, copticRite, antiochianRite, ethiopianRite, armenianRite, armenianApostolic, legacyCoptic, catholic],
 			Date);
 
-		Assert.Equal(4, result.Count);
+		Assert.Equal(7, result.Count);
 		Assert.Contains(miaphysitism, result);
 		Assert.Contains(copticRite, result);
+		Assert.Contains(antiochianRite, result);
+		Assert.Contains(ethiopianRite, result);
+		Assert.Contains(armenianRite, result);
 		Assert.Contains(armenianApostolic, result);
 		Assert.Contains(legacyCoptic, result);
 		Assert.DoesNotContain(catholic, result);
@@ -194,6 +200,54 @@ public class WorldReligionRemovalTests {
 		Assert.Contains("maliki", result);
 		Assert.Contains("ismaili", result);
 		Assert.DoesNotContain("orthodox_rite", result);
+	}
+
+	[Fact]
+	public void PreferredChristianRiteUsesVanillaChalcedonianRite() {
+		var christianity = CreateChristianityWithFaiths("orthodox", "catholic", "christian_faith");
+		var colorFactory = new ColorFactory();
+		var romanRite = new Rite("roman_rite", new BufferedReader("faith=christian_faith"), christianity.ReligionCollection, colorFactory);
+		var byzantineRite = new Rite("byzantine_rite", new BufferedReader("faith=orthodox"), christianity.ReligionCollection, colorFactory);
+
+		var result = World.GetPreferredChristianRiteId(christianity, [byzantineRite, romanRite]);
+
+		Assert.Equal("roman_rite", result);
+	}
+
+	[Fact]
+	public void PreferredChristianRiteUsesDirectlyNamedReplacementRite() {
+		var christianity = CreateChristianityWithFaiths("christian_faith");
+		var colorFactory = new ColorFactory();
+		var romanRite = new Rite("roman_rite", new BufferedReader("faith=christian_faith"), christianity.ReligionCollection, colorFactory);
+		var niceneRite = new Rite("nicene", new BufferedReader("faith=christian_faith"), christianity.ReligionCollection, colorFactory);
+
+		var result = World.GetPreferredChristianRiteId(christianity, [romanRite, niceneRite]);
+
+		Assert.Equal("nicene", result);
+	}
+
+	[Fact]
+	public void PreferredChristianRiteUsesTfeRiteWhenAvailable() {
+		var christianity = CreateChristianityWithFaiths("christian_faith", "nicene");
+		var colorFactory = new ColorFactory();
+		var romanRite = new Rite("roman_rite", new BufferedReader("faith=christian_faith"), christianity.ReligionCollection, colorFactory);
+		var niceneRite = new Rite("nicene_rite", new BufferedReader("faith=nicene"), christianity.ReligionCollection, colorFactory);
+
+		var result = World.GetPreferredChristianRiteId(christianity, [romanRite, niceneRite]);
+
+		Assert.Equal("nicene_rite", result);
+	}
+
+	[Fact]
+	public void PreferredChristianRiteFallsBackToOrthodoxRite() {
+		var christianity = CreateChristianityWithFaiths("catholic", "orthodox");
+		var colorFactory = new ColorFactory();
+		var byzantineRite = new Rite("byzantine_rite", new BufferedReader("faith=orthodox"), christianity.ReligionCollection, colorFactory);
+		var catholicRite = new Rite("catholic_rite", new BufferedReader("faith=catholic"), christianity.ReligionCollection, colorFactory);
+
+		var result = World.GetPreferredChristianRiteId(christianity, [catholicRite, byzantineRite]);
+
+		Assert.Equal("byzantine_rite", result);
 	}
 
 	private static Religion CreateChristianityWithFaiths(params string[] faithIds) {
