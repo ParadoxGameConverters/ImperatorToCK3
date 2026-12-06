@@ -550,6 +550,17 @@ internal sealed class World {
 		return !string.IsNullOrEmpty(riteId) && faithOrRiteIds.Contains(riteId);
 	}
 
+	internal static HashSet<string> GetFaithAndRiteIds(Religion religion, IEnumerable<Rite> allRites) {
+		var faithAndRiteIds = religion.Faiths.Select(faith => faith.Id).ToHashSet();
+		foreach (var rite in allRites) {
+			if (rite.FaithId is not null && faithAndRiteIds.Contains(rite.FaithId)) {
+				faithAndRiteIds.Add(rite.Id);
+			}
+		}
+
+		return faithAndRiteIds;
+	}
+
 	internal static string GetPreferredChristianFaithId(Religion christianity) {
 		return christianReplacementFaithIds
 			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
@@ -1105,9 +1116,8 @@ internal sealed class World {
 		}
 
 		var muslimFaiths = islam.Faiths;
-		var muslimProvinces = Provinces
-			.Where(p => p.GetFaithId(date) is string faithId && muslimFaiths.ContainsKey(faithId))
-			.ToHashSet();
+		var muslimFaithOrRiteIds = GetFaithAndRiteIds(islam, Religions.Rites);
+		var muslimProvinces = GetProvincesOfFaithOrRite(Provinces, date, muslimFaithOrRiteIds);
 
 		var regionToNewFaithMap = new List<KeyValuePair<string, string>> {
 			// Africa
@@ -1251,10 +1261,8 @@ internal sealed class World {
 	private void RemoveChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Removing Christianity from the map...");
 
-		var christianFaiths = christianity.Faiths;
-		var christianProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && christianFaiths.ContainsKey(faithId))
-			.ToHashSet();
+		var christianFaithOrRiteIds = GetFaithAndRiteIds(christianity, Religions.Rites);
+		var christianProvinces = GetProvincesOfFaithOrRite(Provinces, ck3BookmarkDate, christianFaithOrRiteIds);
 
 		UseNeighborProvincesToConvertProvincesOfReligion(christianProvinces, ck3BookmarkDate);
 		UseClosestProvincesToConvertProvincesOfReligion(christianProvinces, ck3BookmarkDate);

@@ -1,4 +1,5 @@
 using commonItems;
+using commonItems.Colors;
 using ImperatorToCK3.CK3.Provinces;
 using ImperatorToCK3.CK3.Religions;
 using ImperatorToCK3.CK3.Titles;
@@ -154,19 +155,64 @@ public class WorldReligionRemovalTests {
 		Assert.False(World.IsImperatorMuslimReligionId(string.Empty));
 	}
 
+	[Fact]
+	public void GetRiteIdUsesLatestEntryAtDate() {
+		var province = new Province(1);
+		province.SetRiteId("waaqism_pagan", date: null);
+		province.SetRiteId("shafii", new Date(1030, 1, 1));
+
+		Assert.Equal("shafii", province.GetRiteId(Date));
+	}
+
+	[Fact]
+	public void SetFaithIdAndOverrideExistingEntriesRemovesDatedRites() {
+		var province = new Province(1);
+		province.SetRiteId("waaqism_pagan", date: null);
+		province.SetRiteId("shafii", new Date(1030, 1, 1));
+
+		province.SetFaithIdAndOverrideExistingEntries("berber_pagan");
+
+		Assert.Equal("berber_pagan", province.GetFaithId(Date));
+		Assert.Null(province.GetRiteId(Date));
+	}
+
+	[Fact]
+	public void GetFaithAndRiteIdsIncludesRitesOfReligionFaiths() {
+		var islam = CreateReligionWithFaiths("islam_religion", "sunni", "shia");
+		var colorFactory = new ColorFactory();
+		var hanafi = new Rite("hanafi", new BufferedReader("faith=sunni"), islam.ReligionCollection, colorFactory);
+		var maliki = new Rite("maliki", new BufferedReader("faith=sunni"), islam.ReligionCollection, colorFactory);
+		var ismaili = new Rite("ismaili", new BufferedReader("faith=shia"), islam.ReligionCollection, colorFactory);
+		var orthodoxRite = new Rite("orthodox_rite", new BufferedReader("faith=orthodox"), islam.ReligionCollection, colorFactory);
+
+		var result = World.GetFaithAndRiteIds(islam, [hanafi, maliki, ismaili, orthodoxRite]);
+
+		Assert.Equal(5, result.Count);
+		Assert.Contains("sunni", result);
+		Assert.Contains("shia", result);
+		Assert.Contains("hanafi", result);
+		Assert.Contains("maliki", result);
+		Assert.Contains("ismaili", result);
+		Assert.DoesNotContain("orthodox_rite", result);
+	}
+
 	private static Religion CreateChristianityWithFaiths(params string[] faithIds) {
+		return CreateReligionWithFaiths("christianity_religion", faithIds);
+	}
+
+	private static Religion CreateReligionWithFaiths(string religionId, params string[] faithIds) {
 		var religions = new ReligionCollection(new Title.LandedTitles());
-		var christianity = new Religion("christianity_religion", new BufferedReader("{}"), religions);
-		religions.AddOrReplace(christianity);
+		var religion = new Religion(religionId, new BufferedReader("{}"), religions);
+		religions.AddOrReplace(religion);
 
 		foreach (var faithId in faithIds) {
-			christianity.Faiths.AddOrReplace(new Faith(
+			religion.Faiths.AddOrReplace(new Faith(
 				faithId,
-				new FaithData { ReligionId = christianity.Id },
-				christianity));
+				new FaithData { ReligionId = religion.Id },
+				religion));
 		}
 
-		return christianity;
+		return religion;
 	}
 
 	private static Province MakeProvince(ulong id, string? faithId = null, string? riteId = null) {
