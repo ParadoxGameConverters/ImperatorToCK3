@@ -9,6 +9,11 @@ on:
       - 'CODEOWNERS'
       - 'LICENSE'
 
+# PR runs share a group per PR ref and cancel in progress when new commits arrive.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   upload_dev_build_artifact:
     name: Upload development build
