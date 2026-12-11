@@ -12,6 +12,8 @@ on:
 jobs:
   upload_dev_build_artifact:
     name: Upload development build
+    # Dependabot PRs don't need build artifacts, they're built by build.yml instead.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ${{ matrix.os }}
     environment: "Build Environment"
     env:
@@ -53,7 +55,6 @@ jobs:
       run: echo "BRANCH_NAME=${BRANCH_NAME//[^a-zA-Z0-9]/-}" >> $GITHUB_ENV
 
     - name: Remove old artifacts
-      if: github.actor != 'dependabot[bot]'
       uses: rokibhasansagar/purge-artifacts-action@master
       with:
         token: ${{ secrets.GITHUB_TOKEN }}

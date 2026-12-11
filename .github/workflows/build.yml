@@ -2,9 +2,10 @@ name: Build
 
 on:
   pull_request:
-    # Avoid running this job if the upload_dev_build_artifact job is going to run,
-    # since it will build the same code and we don't want to waste resources building twice.
-    types: [reopened]
+    # Dependabot PRs don't upload a dev build (see build_dev_version.yml),
+    # so build them here. Other PRs are already built by that workflow on open and synchronize,
+    # so for them only build again on reopen.
+    types: [opened, synchronize, reopened]
     paths-ignore:
     - '**/*.md'
     - 'CODEOWNERS'
@@ -17,6 +18,9 @@ concurrency:
 
 jobs:
   build:
+    # Avoid running this job if the upload_dev_build_artifact job is going to run,
+    # since it will build the same code and we don't want to waste resources building twice.
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]' || github.event.action == 'reopened'
     strategy:
       matrix:
         os: [[self-hosted, windows], [self-hosted, linux], macos-15]
