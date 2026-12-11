@@ -16,7 +16,7 @@ env:
   NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
 
 jobs:
-  test_and_check_coverage:
+  build_test_and_check_coverage:
     runs-on: [self-hosted, linux]
     steps:
     - uses: actions/checkout@v7
@@ -106,7 +106,7 @@ jobs:
         format: lcov
         debug: true
 
-  test:
+  build_and_test:
     strategy:
       matrix:
         os: [[self-hosted, windows], macos-15]
