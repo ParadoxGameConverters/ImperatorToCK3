@@ -11,7 +11,9 @@ on:
 
 jobs:
   upload_dev_build_artifact:
-    name: Upload development build
+    # The name has to match the "Upload development build (win-x64)" required status check
+    # of master, so that the job being skipped for Dependabot PRs still satisfies it.
+    name: Upload development build (win-x64)
     # Dependabot PRs don't need build artifacts, they're built by build.yml instead.
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ${{ matrix.os }}

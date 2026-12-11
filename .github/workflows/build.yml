@@ -2,9 +2,9 @@ name: Build
 
 on:
   pull_request:
-    # Dependabot PRs don't upload a dev build (see build_dev_version.yml),
-    # so build them here. Other PRs are already built by that workflow on open and synchronize,
-    # so for them only build again on reopen.
+    # Dependabot PRs don't upload a dev build (see build_dev_version.yml), so Windows is built
+    # here for them. For other PRs the dev build covers Windows, so Windows is only built here
+    # on reopen. Linux and macOS are built here for every PR.
     types: [opened, synchronize, reopened]
     paths-ignore:
     - '**/*.md'
@@ -16,24 +16,23 @@ concurrency:
   group: ci-build-${{ github.ref }}-1
   cancel-in-progress: true
 
+env:
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
 jobs:
   build:
-    # Avoid running this job if the upload_dev_build_artifact job is going to run,
-    # since it will build the same code and we don't want to waste resources building twice.
-    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]' || github.event.action == 'reopened'
+    # Windows is built by build_dev_version.yml for regular PRs, see build_windows below.
     strategy:
       matrix:
-        os: [[self-hosted, windows], [self-hosted, linux], macos-15]
+        os: [[self-hosted, linux], macos-15]
       fail-fast: false
     runs-on: ${{ matrix.os }}
-    env:
-      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
-    steps:
+    steps: &build_steps
     - uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: "List installed dotnet SDKs"
-      if: matrix.os == 'Windows'
+      if: runner.os == 'Windows'
       run: dotnet --list-sdks
     - name: "Setup Dotnet for use with actions"
       if: ${{ runner.environment == 'github-hosted' }}
@@ -88,3 +87,11 @@ jobs:
       working-directory: DocsGenerator
       run: |
         dotnet build ${{ runner.environment == 'self-hosted' && '-m:16' || '' }}
+
+  build_windows:
+    # Avoid running this job if the upload_dev_build_artifact job is going to run,
+    # since it will build the same code and we don't want to waste resources building twice.
+    name: build (self-hosted, windows)
+    if: github.event_name != 'pull_request' || github.event.action == 'reopened' || github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: [self-hosted, windows]
+    steps: *build_steps
