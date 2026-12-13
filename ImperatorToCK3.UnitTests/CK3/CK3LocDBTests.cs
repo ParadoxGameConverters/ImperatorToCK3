@@ -1,4 +1,4 @@
-﻿using commonItems.Localization;
+using commonItems.Localization;
 using commonItems.Mods;
 using ImperatorToCK3.CK3;
 using ImperatorToCK3.CK3.Localization;
@@ -24,6 +24,45 @@ public class CK3LocDBTests {
 	public void MurmurHashIsCorrectlyCalculated(string key, uint expectedHash) {
 		var actualHash = CK3LocDB.GetHashForKey(key);
 		Assert.Equal(expectedHash, actualHash);
+	}
+
+	[Fact]
+	public void LocLinesAreOutputInKeyOrderRegardlessOfInsertionOrder() {
+		const string language = "english";
+
+		static List<string> OutputLines(IReadOnlyList<string> insertionOrder) {
+			var locDB = new TestCK3LocDB();
+			foreach (var key in insertionOrder) {
+				locDB.AddLocForLanguage(key, language, $"{key}_value");
+			}
+
+			return locDB.GetLocLinesToOutputForLanguage(language);
+		}
+
+		// Loc blocks are added from parallel work, so the order of the underlying collection is not stable.
+		var forward = OutputLines(["c_alpha", "c_beta", "c_gamma"]);
+		var reversed = OutputLines(["c_gamma", "c_beta", "c_alpha"]);
+
+		Assert.Equal(forward, reversed);
+		Assert.Equal(3, forward.Count);
+		Assert.Contains("c_alpha", forward[0], StringComparison.Ordinal);
+		Assert.Contains("c_beta", forward[1], StringComparison.Ordinal);
+		Assert.Contains("c_gamma", forward[2], StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void LocBlocksOrderedByKeyAreSortedRegardlessOfInsertionOrder() {
+		static List<string> OutputKeys(IReadOnlyList<string> insertionOrder) {
+			var locDB = new TestCK3LocDB();
+			foreach (var key in insertionOrder) {
+				locDB.AddLocForLanguage(key, "english", key);
+			}
+
+			return locDB.GetLocBlocksOrderedByKey().ConvertAll(block => block.Id);
+		}
+
+		Assert.Equal(OutputKeys(["b_key", "a_key", "c_key"]), OutputKeys(["c_key", "a_key", "b_key"]));
+		Assert.Equal(["a_key", "b_key", "c_key"], OutputKeys(["b_key", "a_key", "c_key"]));
 	}
 
 	[Theory]

@@ -66,7 +66,7 @@ internal static class LocalizationOutputter {
 			languageToLocLinesDict[language] = [];
 		}
 
-		foreach (var locBlock in ck3LocDB) {
+		foreach (var locBlock in ck3LocDB.GetLocBlocksOrderedByKey()) {
 			if (!locBlock.HasLocForLanguage(ConverterGlobals.PrimaryLanguage)) {
 				continue;
 			}

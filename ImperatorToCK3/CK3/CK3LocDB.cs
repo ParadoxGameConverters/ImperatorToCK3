@@ -138,7 +138,7 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
 	internal List<string> GetLocLinesToOutputForLanguage(string language) {
-		var locLinesToOutput = new List<string>(Count);
+		var locBlocksToOutput = new List<CK3LocBlock>(Count);
 
 		foreach (var locBlock in this) {
 			if (locBlock.GetLocTypeForLanguage(language) is null or CK3LocType.CK3ModFS) {
@@ -147,12 +147,32 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 				continue;
 			}
 			
+			locBlocksToOutput.Add(locBlock);
+		}
+
+		// Sort by key. Loc blocks are added from parallel work, so the collection order is not stable
+		// between runs, while the loc file itself has no meaningful order.
+		locBlocksToOutput.Sort(static (left, right) => string.CompareOrdinal(left.Id, right.Id));
+
+		var locLinesToOutput = new List<string>(locBlocksToOutput.Count);
+		foreach (var locBlock in locBlocksToOutput) {
 			locLinesToOutput.Add(locBlock.GetYmlLocLineForLanguage(language));
 		}
 		
 		return locLinesToOutput;
 	}
 	
+	/// <summary>
+	/// Returns the loc blocks that were added to this database, ordered by key.
+	/// The order of the underlying collection depends on the order in which parallel work added the
+	/// blocks, so anything written out has to be ordered explicitly.
+	/// </summary>
+	internal List<CK3LocBlock> GetLocBlocksOrderedByKey() {
+		var locBlocks = new List<CK3LocBlock>(this);
+		locBlocks.Sort(static (left, right) => string.CompareOrdinal(left.Id, right.Id));
+		return locBlocks;
+	}
+
 	public bool KeyHasConflictingHash(string key) {
 		lock (insertionLock) {
 			return hashToKeyDict.ContainsKey(GetHashForKey(key));

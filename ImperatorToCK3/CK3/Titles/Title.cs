@@ -1062,7 +1062,16 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	}
 
 	private readonly TitleCollection deJureVassals = [];
-	[SerializeOnlyValue] public IReadOnlyTitleCollection DeJureVassals => deJureVassals; // DIRECT de jure vassals
+	[commonItems.Serialization.NonSerialized]
+	public IReadOnlyTitleCollection DeJureVassals => deJureVassals; // DIRECT de jure vassals
+
+	// De jure vassals are output in id order. The order of the collection itself depends on the order in
+	// which de jure lieges happen to be assigned, and some of that work runs in parallel, so serializing
+	// the collection directly would produce a different file on every run. De jure vassal order is not
+	// meaningful in CK3.
+	[SerializeOnlyValue]
+	public IEnumerable<Title> DeJureVassalsForOutput =>
+		deJureVassals.OrderBy(vassal => vassal.Id, StringComparer.Ordinal);
 	public Dictionary<string, Title> GetDeJureVassalsAndBelow() {
 		return GetDeJureVassalsAndBelow("bcdkeh");
 	}
