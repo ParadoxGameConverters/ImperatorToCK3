@@ -710,27 +710,27 @@ public class TitleTests {
 		var titles = new Title.LandedTitles();
 		var date = new Date(476, 1, 1);
 
-		var hegemony = titles.Add("h_hegemony");
 		var empire = titles.Add("e_empire");
+		var kingdom = titles.Add("k_kingdom");
 		var county = titles.Add("c_county");
 
 		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
 			.WithImperatorCharacter(new Character(2))
 			.Build();
-		hegemony.SetHolder(ruler, date);
 		empire.SetHolder(ruler, date);
+		kingdom.SetHolder(ruler, date);
 		county.SetHolder(ruler, date);
 
 		var index = titles.BuildTitlesByHolderIdIndex(date);
 
-		// The highest title of the holder is a hegemony, and an empire of the same holder is not
-		// reachable from it, so both paths must agree on the result.
-		Assert.Equal(
-			county.GetRealmOfRank(TitleRank.empire, date)?.Id,
-			county.GetRealmOfRank(TitleRank.empire, date, index)?.Id);
-		Assert.Equal(
-			county.GetRealmOfRank(TitleRank.hegemony, date)?.Id,
-			county.GetRealmOfRank(TitleRank.hegemony, date, index)?.Id);
+		// The highest title of the holder is the empire, so it is the one explored and the
+		// empire is resolved through it.
+		Assert.Equal("e_empire", county.GetRealmOfRank(TitleRank.empire, date)!.Id);
+		Assert.Equal("e_empire", county.GetRealmOfRank(TitleRank.empire, date, index)!.Id);
+
+		// The kingdom is not reachable, because only the highest title of the holder is explored.
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date));
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date, index));
 	}
 
 	[Fact]

@@ -3,6 +3,7 @@ using commonItems.Serialization;
 using ImperatorToCK3.CK3.Titles;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 
 namespace ImperatorToCK3.Mappers.Region;
 
@@ -67,24 +68,43 @@ internal sealed class CK3Region(string name) {
 	}
 	public void LinkRegion(CK3Region region) {
 		Regions[region.Name] = region;
-		cachedProvinces = null;
+		InvalidateCachedProvinces();
 	}
 	public void LinkDuchy(Title theDuchy) {
 		Duchies[theDuchy.Id] = theDuchy;
-		cachedProvinces = null;
+		InvalidateCachedProvinces();
 	}
 	public void LinkCounty(Title theCounty) {
 		Counties[theCounty.Id] = theCounty;
-		cachedProvinces = null;
+		InvalidateCachedProvinces();
 	}
 
-	// ContainsProvince is queried once per province per region, and a miss walks the whole region
-	// tree plus every linked duchy and county. The membership set is built once instead, so a query
-	// is a single hash lookup. Regions are linked during loading and are not mutated afterwards.
+	// ContainsProvince is queried once per province per region, and a miss used to walk the whole
+	// region tree plus every linked duchy and county. The membership set is built once instead, so a
+	// query is a single hash lookup.
+	//
+	// The set depends on the sub-regions and on the duchy to county links of the linked titles. Those
+	// links are fixed once titles are loaded, which is why invalidating on Link* is enough: the de
+	// jure setup later moves titles between their lieges, but never changes a duchy's counties or a
+	// county's baronies.
 	private HashSet<ulong>? cachedProvinces;
 
+	// ContainsProvince is also called from the parallel character import (through
+	// CultureMappingRule), so the cache is published atomically: without it several threads would
+	// build the set at once and the HashSet could become visible before it is fully built.
 	public bool ContainsProvince(ulong provinceId) {
-		return (cachedProvinces ??= CollectProvinces()).Contains(provinceId);
+		var provinces = cachedProvinces;
+		if (provinces is null) {
+			var builtProvinces = CollectProvinces();
+			var winner = Interlocked.CompareExchange(ref cachedProvinces, builtProvinces, null);
+			provinces = winner ?? builtProvinces;
+		}
+
+		return provinces.Contains(provinceId);
+	}
+
+	private void InvalidateCachedProvinces() {
+		Interlocked.Exchange(ref cachedProvinces, null);
 	}
 
 	private HashSet<ulong> CollectProvinces() {

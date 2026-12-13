@@ -133,12 +133,12 @@ internal sealed class DNAFactory {
 	/// </summary>
 	private static Dictionary<string, (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> ComputeAccessoryMiddleValues(AccessoryGene gene) {
 		var middleValuesByAgeSex = new Dictionary<string, (string, WeightBlock, string?)>(StringComparer.Ordinal);
-		var orderedTemplates = gene.GeneTemplates.OrderBy(t => t.Index).ToImmutableList();
-		if (orderedTemplates.Count == 0) {
+		if (gene.GeneTemplates.Count == 0) {
+			// Reported per character by the caller, as it was before this cache existed.
 			return middleValuesByAgeSex;
 		}
 
-		var middleTemplate = orderedTemplates[orderedTemplates.Count / 2];
+		var middleTemplate = ComputeMiddleAccessoryTemplate(gene);
 		foreach (var (ageSex, weightBlock) in middleTemplate.AgeSexWeightBlocks) {
 			middleValuesByAgeSex[ageSex] = (
 				middleTemplate.Id,
@@ -148,6 +148,13 @@ internal sealed class DNAFactory {
 		}
 
 		return middleValuesByAgeSex;
+	}
+
+	private static AccessoryGeneTemplate ComputeMiddleAccessoryTemplate(AccessoryGene gene) {
+		var geneTemplates = gene.GeneTemplates
+			.OrderBy(t => t.Index)
+			.ToImmutableList();
+		return geneTemplates[geneTemplates.Count / 2];
 	}
 
 	private static string ComputeMiddleMorphTemplateName(MorphGene gene) {
@@ -208,10 +215,26 @@ internal sealed class DNAFactory {
 
 		var missingAccessoryGenes = ck3GenesDB.AccessoryGenes
 			.Where(g => !accessoryDNAValues.ContainsKey(g.Id));
-		var ageSex = irCharacter.AgeSex;
+		ApplyMiddleAccessoryValues(missingAccessoryGenes, irCharacter.AgeSex, accessoryMiddleValueByGeneAndAgeSex, accessoryDNAValues);
+	}
+
+	/// <summary>
+	/// Fills in the middle template and default object for accessory genes that the character has no
+	/// value for yet.
+	/// </summary>
+	private static void ApplyMiddleAccessoryValues(
+		IEnumerable<AccessoryGene> missingAccessoryGenes,
+		string ageSex,
+		IReadOnlyDictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
+		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
 		foreach (var gene in missingAccessoryGenes) {
-			if (!accessoryMiddleValueByGeneAndAgeSex.TryGetValue((gene.Id, ageSex), out var middleValue)) {
-				// No template has a weight block for this age/sex, so the gene is skipped.
+			if (!precomputedMiddleValues.TryGetValue((gene.Id, ageSex), out var middleValue)) {
+				if (gene.GeneTemplates.Count == 0) {
+					// A gene without templates has no middle template. Recompute it so the failure is
+					// reported for this character alone, as it was before the cache existed.
+					ComputeMiddleAccessoryTemplate(gene);
+				}
+				// Otherwise no template has a weight block for this age/sex, so the gene is skipped.
 				continue;
 			}
 

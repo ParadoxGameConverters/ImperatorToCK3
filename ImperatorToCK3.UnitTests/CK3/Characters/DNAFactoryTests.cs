@@ -108,6 +108,10 @@ public sealed class DNAFactoryTests {
 		return InvokePrivateStatic<Dictionary<string, (string, WeightBlock, string?)>>("ComputeAccessoryMiddleValues", gene);
 	}
 
+	private static AccessoryGeneTemplate ComputeMiddleAccessoryTemplate(AccessoryGene gene) {
+		return InvokePrivateStatic<AccessoryGeneTemplate>("ComputeMiddleAccessoryTemplate", gene);
+	}
+
 	private static MorphGene CreateMorphGene(string templatesBlock) {
 		return new MorphGene("gene_test", new BufferedReader(" = { " + templatesBlock + " }"));
 	}
@@ -182,6 +186,90 @@ public sealed class DNAFactoryTests {
 		var gene = CreateAccessoryGene(string.Empty);
 
 		Assert.Empty(ComputeAccessoryMiddleValues(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleAccessoryTemplate_ThrowsForGeneWithoutTemplates() {
+		// A gene without templates has no middle template. The per-character path recomputes it so
+		// the failure stays scoped to that character, as it was before the cache existed.
+		// Invoke() wraps the exception the method throws.
+		var gene = CreateAccessoryGene(string.Empty);
+
+		var e = Assert.Throws<TargetInvocationException>(() => ComputeMiddleAccessoryTemplate(gene));
+		Assert.IsType<ArgumentOutOfRangeException>(e.InnerException);
+	}
+
+	[Fact]
+	public void ComputeMiddleAccessoryTemplate_PicksUpperMiddleByIndex() {
+		var gene = CreateAccessoryGene(
+			"t2 = { index = 2 } t0 = { index = 0 } t1 = { index = 1 } t3 = { index = 3 }");
+
+		Assert.Equal("t2", ComputeMiddleAccessoryTemplate(gene).Id);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_AddsPrecomputedValueForAgeSex() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 1 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		ApplyMiddleAccessoryValues([gene], "male", precomputed, accessoryValues);
+
+		var value = Assert.Contains(gene.Id, accessoryValues);
+		Assert.Equal("t0", value.TemplateName);
+		Assert.Equal("obj_a", value.ObjectName);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_SkipsGeneWithoutWeightBlockForAgeSex() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 1 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		// The gene only has a male weight block, so a female character gets no value for it.
+		ApplyMiddleAccessoryValues([gene], "female", precomputed, accessoryValues);
+
+		Assert.Empty(accessoryValues);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_SkipsGeneWhoseMiddleObjectIsMissing() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 0 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		ApplyMiddleAccessoryValues([gene], "male", precomputed, accessoryValues);
+
+		Assert.Empty(accessoryValues);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_FailsForGeneWithoutTemplates() {
+		// The original code indexed the middle template unconditionally, so a template-less gene
+		// failed the character's whole DNA generation. That behaviour is preserved.
+		var gene = CreateAccessoryGene(string.Empty);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		var e = Assert.Throws<TargetInvocationException>(
+			() => ApplyMiddleAccessoryValues([gene], "male", new(), accessoryValues));
+		Assert.IsType<ArgumentOutOfRangeException>(e.InnerException);
+		Assert.Empty(accessoryValues);
+	}
+
+	private static Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> PrecomputeFor(AccessoryGene gene) {
+		var precomputed = new Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)>();
+		foreach (var (ageSex, middleValue) in ComputeAccessoryMiddleValues(gene)) {
+			precomputed[(gene.Id, ageSex)] = middleValue;
+		}
+		return precomputed;
+	}
+
+	private static void ApplyMiddleAccessoryValues(
+		IEnumerable<AccessoryGene> missingAccessoryGenes,
+		string ageSex,
+		Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
+		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
+		InvokePrivateStaticVoid("ApplyMiddleAccessoryValues", missingAccessoryGenes, ageSex, precomputedMiddleValues, accessoryDNAValues);
 	}
 
 	private static MagickImage CreatePaletteImage(int width, int height, IReadOnlyDictionary<(int x, int y), ushort[]> rgbByPixel) {
