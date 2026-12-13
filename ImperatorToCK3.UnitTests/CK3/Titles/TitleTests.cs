@@ -687,6 +687,121 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void GetRealmOfRankWithHolderIndexMatchesScanForHigherTitleOfSameRuler() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var kingdom = titles.Add("k_kingdom");
+		var county = titles.Add("c_county");
+
+		var king = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		kingdom.SetHolder(king, date);
+		county.SetHolder(king, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		Assert.Equal("k_kingdom", county.GetRealmOfRank(TitleRank.kingdom, date, index)!.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexPicksHighestRankLikeTheScan() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var hegemony = titles.Add("h_hegemony");
+		var empire = titles.Add("e_empire");
+		var county = titles.Add("c_county");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		hegemony.SetHolder(ruler, date);
+		empire.SetHolder(ruler, date);
+		county.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		// The highest title of the holder is a hegemony, and an empire of the same holder is not
+		// reachable from it, so both paths must agree on the result.
+		Assert.Equal(
+			county.GetRealmOfRank(TitleRank.empire, date)?.Id,
+			county.GetRealmOfRank(TitleRank.empire, date, index)?.Id);
+		Assert.Equal(
+			county.GetRealmOfRank(TitleRank.hegemony, date)?.Id,
+			county.GetRealmOfRank(TitleRank.hegemony, date, index)?.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexResolvesTieLikeTheScan() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var firstKingdom = titles.Add("k_first");
+		var secondKingdom = titles.Add("k_second");
+		var county = titles.Add("c_county");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		firstKingdom.SetHolder(ruler, date);
+		secondKingdom.SetHolder(ruler, date);
+		county.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		// Both kingdoms have the same rank, so the first one in collection order wins.
+		Assert.Equal("k_first", county.GetRealmOfRank(TitleRank.kingdom, date)!.Id);
+		Assert.Equal("k_first", county.GetRealmOfRank(TitleRank.kingdom, date, index)!.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexReflectsTheIndexItWasGiven() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var kingdom = titles.Add("k_kingdom");
+		var county = titles.Add("c_county");
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		county.SetHolder(ruler, date);
+
+		// The index is built before the kingdom receives its holder, so it cannot see the kingdom.
+		// Callers that reuse an index are responsible for building it for the state they query,
+		// which is what the de jure setup does.
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+		kingdom.SetHolder(ruler, date);
+
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date, index));
+		Assert.Equal("k_kingdom", county.GetRealmOfRank(TitleRank.kingdom, date)!.Id);
+	}
+
+	[Fact]
+	public void BuildTitlesByHolderIdIndexGroupsTitlesInCollectionOrderAndSkipsHolderlessOnes() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var county = titles.Add("c_county");
+		var kingdom = titles.Add("k_kingdom");
+		titles.Add("d_holderless");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		county.SetHolder(ruler, date);
+		kingdom.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		Assert.Single(index);
+		Assert.True(index.ContainsKey(ruler.Id));
+		Assert.Equal(new[] { "c_county", "k_kingdom" }, index[ruler.Id].Select(t => t.Id));
+		Assert.DoesNotContain(index.Values.SelectMany(t => t), t => t.Id == "d_holderless");
+	}
+
+	[Fact]
 	public void ExceptionIsThrownWhenRankCannotBeDetermined() {
 		var e = Assert.Throws<FormatException>(() => new Title.LandedTitles().Add("g_title"));
 		Assert.Contains("Title g_title: unknown rank!", e.ToString());

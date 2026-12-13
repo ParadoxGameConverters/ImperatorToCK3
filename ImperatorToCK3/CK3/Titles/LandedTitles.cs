@@ -1156,7 +1156,7 @@ internal sealed partial class Title {
 			return totalCount == 0 || outsideCount * 2 > totalCount;
 		}
 
-		private void SetDeJureKingdoms(CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, ProvinceMapper provinceMapper) {
+		private void SetDeJureKingdoms(CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, ProvinceMapper provinceMapper, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			Logger.Info("Setting de jure kingdoms...");
 
 			var duchies = this.Where(t => t.Rank == TitleRank.duchy).ToFrozenSet();
@@ -1169,7 +1169,7 @@ internal sealed partial class Title {
 
 				// If capital county belongs to an empire and contains the empire's capital,
 				// create a kingdom from the duchy and make the empire a de jure liege of the kingdom.
-				var capitalEmpireRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate);
+				var capitalEmpireRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate, titlesByHolderId);
 				var duchyCounties = duchy.GetDeJureVassalsAndBelow("c").Values;
 				if (capitalEmpireRealm is not null && duchyCounties.Any(c => c.Id.Equals(capitalEmpireRealm.CapitalCountyId, StringComparison.Ordinal))) {
 					duchy.DeJureLiege = CreateKingdomFromDuchy(duchy, capitalEmpireRealm, ck3LocDB);
@@ -1177,14 +1177,14 @@ internal sealed partial class Title {
 				}
 				
 				// If capital county belongs to a kingdom, make the kingdom a de jure liege of the duchy.
-				var capitalKingdomRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate);
+				var capitalKingdomRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate, titlesByHolderId);
 				if (capitalKingdomRealm is not null) {
 					duchy.DeJureLiege = capitalKingdomRealm;
 					continue;
 				}
 
 				// Otherwise, use the kingdom that owns the biggest percentage of the duchy.
-				var kingdomByLargestLandShare = GetKingdomByLargestLandShare(duchyCounties, ck3BookmarkDate);
+				var kingdomByLargestLandShare = GetKingdomByLargestLandShare(duchyCounties, ck3BookmarkDate, titlesByHolderId);
 				if (kingdomByLargestLandShare is not null) {
 					duchy.DeJureLiege = kingdomByLargestLandShare;
 				}
@@ -1225,10 +1225,10 @@ internal sealed partial class Title {
 			return kingdom;
 		}
 
-		private Title? GetKingdomByLargestLandShare(IEnumerable<Title> duchyCounties, Date ck3BookmarkDate) {
+		private Title? GetKingdomByLargestLandShare(IEnumerable<Title> duchyCounties, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			var kingdomRealmShares = new Dictionary<string, int>();
 			foreach (var county in duchyCounties) {
-				var kingdomRealm = county.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate);
+				var kingdomRealm = county.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate, titlesByHolderId);
 				if (kingdomRealm is null) {
 					continue;
 				}
@@ -1244,16 +1244,16 @@ internal sealed partial class Title {
 			return this[biggestShare.Key];
 		}
 
-		private void SetDeJureEmpiresAndHegemonies(CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds) {
+		private void SetDeJureEmpiresAndHegemonies(CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			Logger.Info("Setting de jure empires...");
 			var deJureKingdoms = GetDeJureKingdoms();
 			var mutableDeJureKingdoms = deJureKingdoms
 				.Where(k => !KingdomShouldKeepExistingDeJureSetup(k, protectedKingdomIds))
 				.ToImmutableArray();
 			
-			TryToAssignKingdomsToExistingEmpires(mutableDeJureKingdoms, ck3BookmarkDate);
+			TryToAssignKingdomsToExistingEmpires(mutableDeJureKingdoms, ck3BookmarkDate, titlesByHolderId);
 
-			SetDeJureEmpiresWithinHegemonies(mutableDeJureKingdoms, ck3RegionMapper, ck3LocDB, ck3BookmarkDate);
+			SetDeJureEmpiresWithinHegemonies(mutableDeJureKingdoms, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, titlesByHolderId);
 
 			// For kingdoms that still have no de jure empire, create empires based on dominant culture of the realms
 			// holding land in that de jure kingdom.
@@ -1281,7 +1281,7 @@ internal sealed partial class Title {
 			SetHegemonyCapitals(ck3BookmarkDate);
 		}
 
-		private void TryToAssignKingdomsToExistingEmpires(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate) {
+		private void TryToAssignKingdomsToExistingEmpires(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			// Try to assign kingdoms to existing empires.
 			foreach (var kingdom in deJureKingdoms) {
 				var empireShares = new Dictionary<string, int>();
@@ -1290,7 +1290,7 @@ internal sealed partial class Title {
 					var countyProvincesCount = county.CountyProvinceIds.Count;
 					kingdomProvincesCount += countyProvincesCount;
 
-					var empireRealm = county.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate);
+					var empireRealm = county.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate, titlesByHolderId);
 					if (empireRealm is null) {
 						continue;
 					}
@@ -1315,7 +1315,7 @@ internal sealed partial class Title {
 		}
 
 		private void SetDeJureEmpiresWithinHegemonies(ImmutableArray<Title> deJureKingdoms, CK3RegionMapper ck3RegionMapper,
-			CK3LocDB ck3LocDB, Date ck3BookmarkDate)
+			CK3LocDB ck3LocDB, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId)
 		{
 			const string romeDivisionRegionPrefix = "irtock3_rome_empire_division_";
 			var romeDivisionRegionIds = ck3RegionMapper.Regions.Keys
@@ -1326,7 +1326,7 @@ internal sealed partial class Title {
 				return;
 			}
 
-			Dictionary<string, List<Title>> hegemonyToKingdomsDict = BuildHegemonyToKingdomsDict(deJureKingdoms, ck3BookmarkDate);
+			Dictionary<string, List<Title>> hegemonyToKingdomsDict = BuildHegemonyToKingdomsDict(deJureKingdoms, ck3BookmarkDate, titlesByHolderId);
 
 			foreach (var (hegemonyId, kingdomsForHegemony) in hegemonyToKingdomsDict) {
 				if (!TryGetValue(hegemonyId, out var hegemony)) {
@@ -1412,7 +1412,7 @@ internal sealed partial class Title {
 			}
 		}
 
-		private Dictionary<string, List<Title>> BuildHegemonyToKingdomsDict(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate)
+		private Dictionary<string, List<Title>> BuildHegemonyToKingdomsDict(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId)
 		{
 			Dictionary<string, List<Title>> hegemonyToKingdomsDict = [];
 			foreach (var kingdom in deJureKingdoms) {
@@ -1422,7 +1422,7 @@ internal sealed partial class Title {
 					var countyProvincesCount = county.CountyProvinceIds.Count;
 					kingdomProvincesCount += countyProvincesCount;
 					
-					var hegemonyRealm = county.GetRealmOfRank(TitleRank.hegemony, ck3BookmarkDate);
+					var hegemonyRealm = county.GetRealmOfRank(TitleRank.hegemony, ck3BookmarkDate, titlesByHolderId);
 					if (hegemonyRealm is null) {
 						continue;
 					}
@@ -1884,8 +1884,11 @@ internal sealed partial class Title {
 
 		public void SetDeJureKingdomsAndAbove(Date ck3BookmarkDate, CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, ProvinceMapper provinceMapper) {
 			var protectedKingdomIds = GetKingdomIdsWithMajorityOutsideImperatorMap(GetDeJureKingdoms(), provinceMapper);
-			SetDeJureKingdoms(ck3LocDB, ck3BookmarkDate, protectedKingdomIds, provinceMapper);
-			SetDeJureEmpiresAndHegemonies(ck3Cultures, ck3Characters, ck3MapData, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, protectedKingdomIds);
+			// Resolving a realm otherwise scans every title for each lookup, which dominates this
+			// whole phase. The index is built once and shared by all the lookups below.
+			var titlesByHolderId = BuildTitlesByHolderIdIndex(ck3BookmarkDate);
+			SetDeJureKingdoms(ck3LocDB, ck3BookmarkDate, protectedKingdomIds, provinceMapper, titlesByHolderId);
+			SetDeJureEmpiresAndHegemonies(ck3Cultures, ck3Characters, ck3MapData, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, protectedKingdomIds, titlesByHolderId);
 		}
 
 		/// <summary>
@@ -2121,6 +2124,29 @@ internal sealed partial class Title {
 			..this
 				.Where(t => t is {Rank: TitleRank.kingdom, DeJureVassals.Count: > 0}),
 		];
+
+		/// <summary>
+		/// Builds an index of holder ID to the titles that holder holds at the given date.
+		/// Titles are added in collection order, which is the order the realm lookup used to
+		/// scan the whole collection in, so lookups through the index return the same results.
+		/// </summary>
+		internal Dictionary<string, List<Title>> BuildTitlesByHolderIdIndex(Date date) {
+			var titlesByHolderId = new Dictionary<string, List<Title>>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				var holderId = title.GetHolderId(date);
+				if (holderId == "0") {
+					continue;
+				}
+
+				if (!titlesByHolderId.TryGetValue(holderId, out var heldTitles)) {
+					heldTitles = [];
+					titlesByHolderId[holderId] = heldTitles;
+				}
+				heldTitles.Add(title);
+			}
+
+			return titlesByHolderId;
+		}
 		
 		private FrozenSet<Color> UsedColors => this
 			.Select(t => t.Color1)

@@ -1399,6 +1399,19 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		return titleToReturn;
 	}
 	public Title? GetRealmOfRank(TitleRank realmRank, Date ck3BookmarkDate) {
+		return GetRealmOfRank(realmRank, ck3BookmarkDate, titlesByHolderId: null);
+	}
+
+	/// <summary>
+	/// Looks up the realm of the given rank for the title's holder.
+	/// </summary>
+	/// <param name="titlesByHolderId">
+	/// Optional index of holder ID to the titles held by that holder, in collection order.
+	/// When supplied, the search for higher titles of the holder avoids scanning the whole
+	/// title collection; the results are identical because the index preserves collection order.
+	/// </param>
+	internal Title? GetRealmOfRank(TitleRank realmRank, Date ck3BookmarkDate,
+		IReadOnlyDictionary<string, List<Title>>? titlesByHolderId) {
 		var holderId = GetHolderId(ck3BookmarkDate);
 		if (holderId == "0") {
 			return null;
@@ -1420,8 +1433,19 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		// case: title is independent
 		var higherTitlesOfHolder = new List<Title>();
 		TitleRank? highestTitleRank = null;
-		foreach (var title in parentCollection) {
-			if (title.GetHolderId(ck3BookmarkDate) != holderId || title.Rank <= Rank) {
+		IEnumerable<Title> candidateTitles;
+		if (titlesByHolderId is null) {
+			candidateTitles = parentCollection;
+		} else if (!titlesByHolderId.TryGetValue(holderId, out var titlesHeldByHolder)) {
+			return null;
+		} else {
+			candidateTitles = titlesHeldByHolder;
+		}
+		foreach (var title in candidateTitles) {
+			if (title.Rank <= Rank) {
+				continue;
+			}
+			if (titlesByHolderId is null && title.GetHolderId(ck3BookmarkDate) != holderId) {
 				continue;
 			}
 			higherTitlesOfHolder.Add(title);
@@ -1440,7 +1464,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 			if (title.Rank == realmRank) {
 				return title;
 			}
-			var realm = title.GetRealmOfRank(realmRank, ck3BookmarkDate);
+			var realm = title.GetRealmOfRank(realmRank, ck3BookmarkDate, titlesByHolderId);
 			if (realm is not null) {
 				return realm;
 			}

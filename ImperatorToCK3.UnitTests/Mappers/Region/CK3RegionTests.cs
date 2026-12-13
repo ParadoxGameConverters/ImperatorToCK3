@@ -182,4 +182,69 @@ public class CK3RegionTests {
 
 		Assert.False(region.ContainsProvince(7));
 	}
+
+	[Fact]
+	public void ContainsProvinceFindsProvincesOfLinkedCounties() {
+		var region = CK3Region.Parse("region1", new BufferedReader("counties = { c_athens }"));
+
+		var titles = new Title.LandedTitles();
+		var county = titles.Add("c_athens");
+		county.LoadTitles(
+			new BufferedReader("{ b_athens = { province = 79 } b_newbarony = { province = 56 } }"),
+			colorFactory);
+		region.LinkCounty(county);
+
+		Assert.True(region.ContainsProvince(79));
+		Assert.True(region.ContainsProvince(56));
+		Assert.False(region.ContainsProvince(7));
+	}
+
+	[Fact]
+	public void ContainsProvinceFindsDirectProvinces() {
+		var region = CK3Region.Parse("region1", new BufferedReader("provinces = { 12 13 }"));
+
+		Assert.True(region.ContainsProvince(12));
+		Assert.True(region.ContainsProvince(13));
+		Assert.False(region.ContainsProvince(14));
+	}
+
+	[Fact]
+	public void ContainsProvinceFindsProvincesOfSubRegions() {
+		var outerRegion = CK3Region.Parse("outer_region", new BufferedReader("regions = { inner_region }"));
+		var innerRegion = CK3Region.Parse("inner_region", new BufferedReader("provinces = { 21 }"));
+		outerRegion.LinkRegion(innerRegion);
+
+		Assert.True(outerRegion.ContainsProvince(21));
+		Assert.False(outerRegion.ContainsProvince(22));
+	}
+
+	[Fact]
+	public void ContainsProvinceReflectsDuchiesLinkedAfterFirstQuery() {
+		// The province membership is cached on first use, so linking a duchy afterwards must
+		// invalidate it. Otherwise regions would keep answering with a stale province set.
+		var region = CK3Region.Parse("region1", new BufferedReader("duchies = { d_athens }"));
+		Assert.False(region.ContainsProvince(79));
+
+		var titles = new Title.LandedTitles();
+		var duchy = titles.Add("d_athens");
+		duchy.LoadTitles(
+			new BufferedReader("{ c_athens = { b_athens = { province = 79 } } }"),
+			colorFactory);
+		region.LinkDuchy(duchy);
+
+		Assert.True(region.ContainsProvince(79));
+	}
+
+	[Fact]
+	public void ContainsProvinceReflectsCountiesLinkedAfterFirstQuery() {
+		var region = CK3Region.Parse("region1", new BufferedReader("counties = { c_athens }"));
+		Assert.False(region.ContainsProvince(56));
+
+		var titles = new Title.LandedTitles();
+		var county = titles.Add("c_athens");
+		county.LoadTitles(new BufferedReader("{ b_athens = { province = 56 } }"), colorFactory);
+		region.LinkCounty(county);
+
+		Assert.True(region.ContainsProvince(56));
+	}
 }

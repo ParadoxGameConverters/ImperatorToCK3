@@ -7,6 +7,7 @@ using ImperatorToCK3.Imperator.Characters;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Xunit.Sdk;
 using Xunit;
@@ -97,6 +98,90 @@ public sealed class DNAFactoryTests {
 		}
 
 		method.Invoke(null, args);
+	}
+
+	private static string ComputeMiddleMorphTemplateName(MorphGene gene) {
+		return InvokePrivateStatic<string>("ComputeMiddleMorphTemplateName", gene);
+	}
+
+	private static Dictionary<string, (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> ComputeAccessoryMiddleValues(AccessoryGene gene) {
+		return InvokePrivateStatic<Dictionary<string, (string, WeightBlock, string?)>>("ComputeAccessoryMiddleValues", gene);
+	}
+
+	private static MorphGene CreateMorphGene(string templatesBlock) {
+		return new MorphGene("gene_test", new BufferedReader(" = { " + templatesBlock + " }"));
+	}
+
+	private static AccessoryGene CreateAccessoryGene(string templatesBlock) {
+		return new AccessoryGene("accessory_test", new BufferedReader(" = { " + templatesBlock + " }"));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_UsesIndexOrderInsteadOfDeclarationOrder() {
+		// Declared out of index order; the middle template is the one in the middle by index.
+		var gene = CreateMorphGene(
+			"third = { index = 2 } first = { index = 0 } second = { index = 1 }");
+
+		Assert.Equal("second", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_PrefersVisibleTemplates() {
+		// Four templates, two of them invisible. The middle of the visible ones is the third
+		// template by index (index 2), not the middle of all four.
+		var gene = CreateMorphGene(
+			"t0 = { index = 0 } t1 = { index = 1 visible = no } t2 = { index = 2 } t3 = { index = 3 visible = no }");
+
+		Assert.Equal("t2", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_FallsBackToAllTemplatesWhenNoneAreVisible() {
+		var gene = CreateMorphGene(
+			"a = { index = 0 visible = no } b = { index = 1 visible = no } c = { index = 2 visible = no }");
+
+		Assert.Equal("b", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_PicksUpperMiddleForEvenCounts() {
+		var gene = CreateMorphGene("a = { index = 0 } b = { index = 1 } c = { index = 2 } d = { index = 3 }");
+
+		// Count / 2 == 2, so the third template by index wins.
+		Assert.Equal("c", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsMiddleTemplatePerAgeSex() {
+		var gene = CreateAccessoryGene(
+			"t0 = { index = 0 male = { 1 = obj_a } } t1 = { index = 1 male = { 1 = obj_b } female = { 1 = obj_c } } t2 = { index = 2 }");
+
+		var middleValues = ComputeAccessoryMiddleValues(gene);
+
+		// Count / 2 == 1, so t1 is the middle template and only its weight blocks are exposed.
+		Assert.Equal(new[] { "female", "male" }, middleValues.Keys.OrderBy(k => k));
+		Assert.Equal("t1", middleValues["male"].TemplateId);
+		Assert.Equal("obj_b", middleValues["male"].ObjectName);
+		Assert.Equal("t1", middleValues["female"].TemplateId);
+		Assert.Equal("obj_c", middleValues["female"].ObjectName);
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsNullObjectNameWhenNoMiddleObjectExists() {
+		// A weight block whose only weight is zero has no object at 50%.
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 0 = obj_a } }");
+
+		var middleValues = ComputeAccessoryMiddleValues(gene);
+
+		Assert.True(middleValues.ContainsKey("male"));
+		Assert.Null(middleValues["male"].ObjectName);
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsEmptyForGeneWithoutTemplates() {
+		var gene = CreateAccessoryGene(string.Empty);
+
+		Assert.Empty(ComputeAccessoryMiddleValues(gene));
 	}
 
 	private static MagickImage CreatePaletteImage(int width, int height, IReadOnlyDictionary<(int x, int y), ushort[]> rgbByPixel) {
