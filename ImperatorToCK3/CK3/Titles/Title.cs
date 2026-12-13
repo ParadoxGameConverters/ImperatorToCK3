@@ -1062,7 +1062,20 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	}
 
 	private readonly TitleCollection deJureVassals = [];
-	[SerializeOnlyValue] public IReadOnlyTitleCollection DeJureVassals => deJureVassals; // DIRECT de jure vassals
+	[commonItems.Serialization.NonSerialized]
+	public IReadOnlyTitleCollection DeJureVassals => deJureVassals; // DIRECT de jure vassals
+
+	// De jure vassals are output in a stable order: for a county, the capital barony comes first and the
+	// rest follow by id. The order of the collection itself depends on the order in which de jure lieges
+	// happen to be assigned, and some of that work runs in parallel, so serializing the collection directly
+	// would produce a different file on every run.
+	// The capital barony has to be first because a county has no "capital" key in CK3: the first barony in
+	// the county block is the county capital (see CapitalBaronyId, which is filled the same way when parsing).
+	[SerializeOnlyValue]
+	public IEnumerable<Title> DeJureVassalsForOutput =>
+		deJureVassals
+			.OrderBy(vassal => vassal.Id == CapitalBaronyId ? 0 : 1)
+			.ThenBy(vassal => vassal.Id, StringComparer.Ordinal);
 	public Dictionary<string, Title> GetDeJureVassalsAndBelow() {
 		return GetDeJureVassalsAndBelow("bcdkeh");
 	}

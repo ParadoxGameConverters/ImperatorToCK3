@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Collections;
 using commonItems.Localization;
 using ImperatorToCK3.CK3.Armies;
@@ -817,7 +817,6 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 
 		var titleHolderIds = titles.GetHolderIdsForAllTitlesExceptNobleFamilyTitles(ck3BookmarkDate);
 		var oldTitleHolders = new List<Character>();
-		var randomForCharactersWithoutTitles = new Random((int)randomSeed);
 		foreach (var character in this) {
 			if (character.BirthDate >= ck3BookmarkDate || character.DeathDate is not null || ck3BookmarkDate.DiffInYears(character.BirthDate) <= 60) {
 				continue;
@@ -827,7 +826,10 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 				oldTitleHolders.Add(character);
 			} else {
 				// For characters that don't hold any titles, just set up a death date.
-				SetUpDeathDateForCharacterWithoutTitles(character, irSaveDate, randomForCharactersWithoutTitles);
+				// Seed per character, so that the resulting dates don't depend on the order in which the
+				// characters happen to be enumerated (they are added by parallel conversion stages).
+				Random randomForCharacter = new(GetRandomSeedForCharacter(randomSeed, character.Id));
+				SetUpDeathDateForCharacterWithoutTitles(character, irSaveDate, randomForCharacter);
 			}
 		}
 
@@ -854,8 +856,103 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 			cultureIdToMaleNames[culture.Id] = [.. culture.MaleNames];
 		}
 
+		// Freeze the death dates before the parallel phase below. The successor loop reads the death dates
+		// of a character's children to decide whether a living child can inherit, and some of those
+		// children are old title holders whose death date is written by their own chain in another thread.
+		// Reading the live value would make the outcome depend on thread timing, which changed both the
+		// chosen successor and the number of generated successors between runs.
+		var deathDates = new Dictionary<string, Date?>(Count, StringComparer.Ordinal);
+		foreach (var character in this) {
+			deathDates[character.Id] = character.DeathDate;
+		}
+
 		// For title holders, generate successors and add them to title history.
-		Parallel.ForEach(oldTitleHolders, oldCharacter => GenerateSuccessorsForCharacter(oldCharacter, titlesByHolderId, cultureIdToMaleNames, irSaveDate, ck3BookmarkDate, randomSeed));
+		// A chain must not run concurrently with a chain it interacts with: when a title holder's living child
+		// is also an old title holder, the parent's chain writes that child's death date and adds children to
+		// it, while the child's own chain writes the same character. Two chains touching the same characters
+		// made the output depend on thread timing (a character's death date, and through it the number of
+		// generated successors, differed between runs).
+		// Chains that share no characters still run in parallel: connected groups are processed one group per
+		// worker, and within a group in a fixed order.
+		var oldTitleHolderIds = oldTitleHolders.Select(character => character.Id).ToFrozenSet(StringComparer.Ordinal);
+		var chainsByGroup = GroupInteractingTitleHolders(oldTitleHolders, oldTitleHolderIds);
+		Parallel.ForEach(chainsByGroup, group => {
+			foreach (var oldCharacter in group.OrderBy(character => character.Id, StringComparer.Ordinal)) {
+				GenerateSuccessorsForCharacter(oldCharacter, titlesByHolderId, cultureIdToMaleNames, deathDates, irSaveDate, ck3BookmarkDate, randomSeed);
+			}
+		});
+	}
+
+	/// <summary>
+	/// Groups the old title holders so that a character and its old title holder parents end up in the same
+	/// group. Chains within a group touch the same characters, so they have to be processed in order.
+	/// </summary>
+	private List<List<Character>> GroupInteractingTitleHolders(List<Character> oldTitleHolders, FrozenSet<string> oldTitleHolderIds) {
+		var neighboursById = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			neighboursById[oldCharacter.Id] = [];
+		}
+
+		foreach (var oldCharacter in oldTitleHolders) {
+			foreach (var parentId in new[] { oldCharacter.FatherId, oldCharacter.MotherId }) {
+				if (parentId is null || parentId == oldCharacter.Id || !oldTitleHolderIds.Contains(parentId)) {
+					continue;
+				}
+
+				neighboursById[oldCharacter.Id].Add(parentId);
+				neighboursById[parentId].Add(oldCharacter.Id);
+			}
+		}
+
+		var groups = new List<List<Character>>();
+		var charactersById = new Dictionary<string, Character>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			charactersById[oldCharacter.Id] = oldCharacter;
+		}
+
+		var visitedIds = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			if (!visitedIds.Add(oldCharacter.Id)) {
+				continue;
+			}
+
+			var group = new List<Character>();
+			var pendingIds = new Queue<string>();
+			pendingIds.Enqueue(oldCharacter.Id);
+			while (pendingIds.Count > 0) {
+				var currentId = pendingIds.Dequeue();
+				group.Add(charactersById[currentId]);
+				foreach (var neighbourId in neighboursById[currentId]) {
+					if (visitedIds.Add(neighbourId)) {
+						pendingIds.Enqueue(neighbourId);
+					}
+				}
+			}
+
+			groups.Add(group);
+		}
+
+		return groups;
+	}
+
+	/// <summary>
+	/// Derives a per-character seed from the save's random seed and the character id.
+	/// Hashing the id (rather than using string.GetHashCode, which is randomized per process) keeps
+	/// the seed stable between runs, and seeding per character keeps the results independent of the
+	/// order in which characters are enumerated.
+	/// </summary>
+	private static int GetRandomSeedForCharacter(ulong randomSeed, string characterId) {
+		const uint fnvOffsetBasis = 2166136261;
+		const uint fnvPrime = 16777619;
+		var hash = fnvOffsetBasis;
+		// Hashing and truncating to int are expected to wrap.
+		unchecked {
+			foreach (var character in characterId) {
+				hash = (hash ^ character) * fnvPrime;
+			}
+
+			return (int)(randomSeed ^ hash);
+		}
 	}
 
 	private static void SetUpDeathDateForCharacterWithoutTitles(Character oldCharacter, Date irSaveDate, Random random) {
@@ -880,7 +977,8 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 	}
 
 	private void GenerateSuccessorsForCharacter(Character oldCharacter, Dictionary<string, List<Title>> titlesByHolderId,
-		Dictionary<string, string[]> cultureIdToMaleNames, Date irSaveDate, Date ck3BookmarkDate, ulong randomSeed)
+		Dictionary<string, string[]> cultureIdToMaleNames, Dictionary<string, Date?> deathDates, Date irSaveDate,
+		Date ck3BookmarkDate, ulong randomSeed)
 	{
 		// Get all titles held by the character.
 		var heldTitles = titlesByHolderId[oldCharacter.Id];
@@ -899,7 +997,7 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		Date currentCharacterBirthDate = currentCharacter.BirthDate;
 		while (ck3BookmarkDate.DiffInYears(currentCharacterBirthDate) >= 90) {
 			// If the character has living male children, the oldest one will be the successor.
-			var successor = GetOldestLivingMaleChild(currentCharacter.Children);
+			var successor = GetOldestLivingMaleChild(currentCharacter.Children, deathDates);
 				
 			Date currentCharacterDeathDate;
 			Date successorBirthDate;
@@ -940,14 +1038,31 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		TransferCharacterGoldToTheirLivingSuccessor(oldCharacter, currentCharacter);
 	}
 
-	private static Character? GetOldestLivingMaleChild(IReadOnlyCollection<Character> children) {
+	/// <summary>
+	/// Returns the oldest living male child, breaking ties by id.
+	/// </summary>
+	/// <remarks>
+	/// The children are enumerated from a hash set, so their order is not stable. Sorting on the id keeps
+	/// the choice identical between runs even when two children share a birth date, and the frozen death
+	/// dates keep it independent of the order in which the parent and the child are processed.
+	/// </remarks>
+	internal static Character? GetOldestLivingMaleChild(IReadOnlyCollection<Character> children, Dictionary<string, Date?> deathDates) {
 		Character? oldestLivingMaleChild = null;
 		foreach (var child in children) {
-			if (child is {Female: true} || child.DeathDate is not null) {
+			if (child.Female) {
 				continue;
 			}
 
-			if (oldestLivingMaleChild is null || child.BirthDate < oldestLivingMaleChild.BirthDate) {
+			// Prefer the frozen death date: the live one may be written by another thread in this phase.
+			Date? deathDate = deathDates.TryGetValue(child.Id, out var frozenDeathDate) ? frozenDeathDate : child.DeathDate;
+			if (deathDate is not null) {
+				continue;
+			}
+
+			if (oldestLivingMaleChild is null
+				|| child.BirthDate < oldestLivingMaleChild.BirthDate
+				|| (child.BirthDate == oldestLivingMaleChild.BirthDate
+					&& string.CompareOrdinal(child.Id, oldestLivingMaleChild.Id) < 0)) {
 				oldestLivingMaleChild = child;
 			}
 		}

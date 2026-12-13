@@ -203,6 +203,42 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void CountyCapitalBaronyIsOutputFirstAmongDeJureVassals() {
+		// The first barony in a county block is the county capital in CK3, so it is the barony that has to
+		// be output first. Its id is deliberately the last one alphabetically.
+		var reader = new BufferedReader(
+			"b_zzz_capital = { province = 1 }\n" +
+			"b_aaa = { province = 2 }\n" +
+			"b_mmm = { province = 3 }"
+		);
+		var titles = new Title.LandedTitles();
+		var county = titles.Add("c_test");
+		county.LoadTitles(reader, colorFactory);
+
+		Assert.Equal((ulong)1, county.CapitalBaronyProvinceId);
+
+		var outputIds = county.DeJureVassalsForOutput.Select(vassal => vassal.Id).ToArray();
+
+		// Ordering by id alone would put b_aaa first, which would silently move the county capital.
+		Assert.Equal(["b_zzz_capital", "b_aaa", "b_mmm"], outputIds);
+	}
+
+	[Fact]
+	public void DeJureVassalsOfHigherTitlesAreStillOutputInIdOrder() {
+		var reader = new BufferedReader(
+			"c_zzz = {}\n" +
+			"c_aaa = {}"
+		);
+		var titles = new Title.LandedTitles();
+		var duchy = titles.Add("d_test");
+		duchy.LoadTitles(reader, colorFactory);
+
+		var outputIds = duchy.DeJureVassalsForOutput.Select(vassal => vassal.Id).ToArray();
+
+		Assert.Equal(["c_aaa", "c_zzz"], outputIds);
+	}
+
+	[Fact]
 	public void WarningIsLoggedWhenSettingDevelopmentLevelToBaronyTitle() {
 		var titles = new Title.LandedTitles();
 		var barony = titles.Add("b_barony");

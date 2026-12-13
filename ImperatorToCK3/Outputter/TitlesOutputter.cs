@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Serialization;
 using ImperatorToCK3.CK3.Titles;
 using ImperatorToCK3.CommonUtils;
@@ -58,7 +58,11 @@ internal static class TitlesOutputter {
 		}
 
 		// titles with a de jure liege will be outputted under the liege
-		var topDeJureTitles = titles.Where(t => t.DeJureLiege is null);
+		// Order by id: titles are also created by parallel work (e.g. when splitting disconnected empires),
+		// so the order of the collection is not stable between runs.
+		var topDeJureTitles = titles
+			.Where(t => t.DeJureLiege is null)
+			.OrderBy(t => t.Id, System.StringComparer.Ordinal);
 		sb.Append(PDXSerializer.Serialize(topDeJureTitles, string.Empty, withBraces: false));
 
 		var outputPath = Path.Combine(outputModPath, "common/landed_titles/00_landed_titles.txt");

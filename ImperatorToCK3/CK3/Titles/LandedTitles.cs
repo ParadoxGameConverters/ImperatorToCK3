@@ -1629,16 +1629,20 @@ internal sealed partial class Title {
 		private void CreateNewEmpiresForDisconnectedKingdomGroups(
 			Dictionary<Title, List<HashSet<Title>>> disconnectedEmpiresDict, CK3LocDB ck3LocDB, Date date) {
 			Logger.Debug("\tCreating new empires for disconnected groups...");
-			foreach (var (empire, groups) in disconnectedEmpiresDict) {
+			// Everything here is ordered by id. The groups are built from hash sets, so without ordering both
+			// the order of the created empires and the county picked to name them would vary between runs.
+			foreach (var (empire, groups) in disconnectedEmpiresDict.OrderBy(pair => pair.Key.Id, StringComparer.Ordinal)) {
 				// Keep the largest group as is, and create new empires based on most developed counties for the rest.
-				var largestGroup = groups.MaxBy(g => g.Count);
-				foreach (var group in groups) {
+				var orderedGroups = groups.OrderBy(GetGroupSortKey, StringComparer.Ordinal).ToList();
+				var largestGroup = orderedGroups.MaxBy(g => g.Count);
+				foreach (var group in orderedGroups) {
 					if (group == largestGroup) {
 						continue;
 					}
 					
 					var mostDevelopedCounty = group
 						.SelectMany(k => k.GetDeJureVassalsAndBelow("c").Values)
+						.OrderBy(county => county.Id, StringComparer.Ordinal)
 						.MaxBy(c => c.GetOwnOrInheritedDevelopmentLevel(date));
 					if (mostDevelopedCounty is null) {
 						continue;
@@ -1667,6 +1671,21 @@ internal sealed partial class Title {
 					Logger.Debug($"\t\tCreated new empire {newEmpire.Id} for group {string.Join(',', group.Select(k => k.Id))}.");
 				}
 			}
+		}
+
+		/// <summary>
+		/// Stable sort key for a group of disconnected kingdoms: the lowest kingdom id in the group.
+		/// The group itself is a hash set, so its own enumeration order is not stable.
+		/// </summary>
+		private static string GetGroupSortKey(HashSet<Title> group) {
+			string? lowestId = null;
+			foreach (var kingdom in group) {
+				if (lowestId is null || string.CompareOrdinal(kingdom.Id, lowestId) < 0) {
+					lowestId = kingdom.Id;
+				}
+			}
+
+			return lowestId ?? string.Empty;
 		}
 
 		private void TransferStrandedKingdomsToNeighboringEmpires(FrozenDictionary<string, ConcurrentHashSet<string>> kingdomAdjacenciesByLand,
