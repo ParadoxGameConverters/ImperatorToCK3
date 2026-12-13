@@ -7,6 +7,7 @@ using ImperatorToCK3.Imperator.Characters;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Xunit.Sdk;
 using Xunit;
@@ -97,6 +98,178 @@ public sealed class DNAFactoryTests {
 		}
 
 		method.Invoke(null, args);
+	}
+
+	private static string ComputeMiddleMorphTemplateName(MorphGene gene) {
+		return InvokePrivateStatic<string>("ComputeMiddleMorphTemplateName", gene);
+	}
+
+	private static Dictionary<string, (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> ComputeAccessoryMiddleValues(AccessoryGene gene) {
+		return InvokePrivateStatic<Dictionary<string, (string, WeightBlock, string?)>>("ComputeAccessoryMiddleValues", gene);
+	}
+
+	private static AccessoryGeneTemplate ComputeMiddleAccessoryTemplate(AccessoryGene gene) {
+		return InvokePrivateStatic<AccessoryGeneTemplate>("ComputeMiddleAccessoryTemplate", gene);
+	}
+
+	private static MorphGene CreateMorphGene(string templatesBlock) {
+		return new MorphGene("gene_test", new BufferedReader(" = { " + templatesBlock + " }"));
+	}
+
+	private static AccessoryGene CreateAccessoryGene(string templatesBlock) {
+		return new AccessoryGene("accessory_test", new BufferedReader(" = { " + templatesBlock + " }"));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_UsesIndexOrderInsteadOfDeclarationOrder() {
+		// Declared out of index order; the middle template is the one in the middle by index.
+		var gene = CreateMorphGene(
+			"third = { index = 2 } first = { index = 0 } second = { index = 1 }");
+
+		Assert.Equal("second", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_PrefersVisibleTemplates() {
+		// Four templates, two of them invisible. The middle of the visible ones is the third
+		// template by index (index 2), not the middle of all four.
+		var gene = CreateMorphGene(
+			"t0 = { index = 0 } t1 = { index = 1 visible = no } t2 = { index = 2 } t3 = { index = 3 visible = no }");
+
+		Assert.Equal("t2", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_FallsBackToAllTemplatesWhenNoneAreVisible() {
+		var gene = CreateMorphGene(
+			"a = { index = 0 visible = no } b = { index = 1 visible = no } c = { index = 2 visible = no }");
+
+		Assert.Equal("b", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleMorphTemplateName_PicksUpperMiddleForEvenCounts() {
+		var gene = CreateMorphGene("a = { index = 0 } b = { index = 1 } c = { index = 2 } d = { index = 3 }");
+
+		// Count / 2 == 2, so the third template by index wins.
+		Assert.Equal("c", ComputeMiddleMorphTemplateName(gene));
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsMiddleTemplatePerAgeSex() {
+		var gene = CreateAccessoryGene(
+			"t0 = { index = 0 male = { 1 = obj_a } } t1 = { index = 1 male = { 1 = obj_b } female = { 1 = obj_c } } t2 = { index = 2 }");
+
+		var middleValues = ComputeAccessoryMiddleValues(gene);
+
+		// Count / 2 == 1, so t1 is the middle template and only its weight blocks are exposed.
+		Assert.Equal(new[] { "female", "male" }, middleValues.Keys.OrderBy(k => k));
+		Assert.Equal("t1", middleValues["male"].TemplateId);
+		Assert.Equal("obj_b", middleValues["male"].ObjectName);
+		Assert.Equal("t1", middleValues["female"].TemplateId);
+		Assert.Equal("obj_c", middleValues["female"].ObjectName);
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsNullObjectNameWhenNoMiddleObjectExists() {
+		// A weight block whose only weight is zero has no object at 50%.
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 0 = obj_a } }");
+
+		var middleValues = ComputeAccessoryMiddleValues(gene);
+
+		Assert.True(middleValues.ContainsKey("male"));
+		Assert.Null(middleValues["male"].ObjectName);
+	}
+
+	[Fact]
+	public void ComputeAccessoryMiddleValues_ReturnsEmptyForGeneWithoutTemplates() {
+		var gene = CreateAccessoryGene(string.Empty);
+
+		Assert.Empty(ComputeAccessoryMiddleValues(gene));
+	}
+
+	[Fact]
+	public void ComputeMiddleAccessoryTemplate_ThrowsForGeneWithoutTemplates() {
+		// A gene without templates has no middle template. The per-character path recomputes it so
+		// the failure stays scoped to that character, as it was before the cache existed.
+		// Invoke() wraps the exception the method throws.
+		var gene = CreateAccessoryGene(string.Empty);
+
+		var e = Assert.Throws<TargetInvocationException>(() => ComputeMiddleAccessoryTemplate(gene));
+		Assert.IsType<ArgumentOutOfRangeException>(e.InnerException);
+	}
+
+	[Fact]
+	public void ComputeMiddleAccessoryTemplate_PicksUpperMiddleByIndex() {
+		var gene = CreateAccessoryGene(
+			"t2 = { index = 2 } t0 = { index = 0 } t1 = { index = 1 } t3 = { index = 3 }");
+
+		Assert.Equal("t2", ComputeMiddleAccessoryTemplate(gene).Id);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_AddsPrecomputedValueForAgeSex() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 1 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		ApplyMiddleAccessoryValues([gene], "male", precomputed, accessoryValues);
+
+		var value = Assert.Contains(gene.Id, accessoryValues);
+		Assert.Equal("t0", value.TemplateName);
+		Assert.Equal("obj_a", value.ObjectName);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_SkipsGeneWithoutWeightBlockForAgeSex() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 1 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		// The gene only has a male weight block, so a female character gets no value for it.
+		ApplyMiddleAccessoryValues([gene], "female", precomputed, accessoryValues);
+
+		Assert.Empty(accessoryValues);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_SkipsGeneWhoseMiddleObjectIsMissing() {
+		var gene = CreateAccessoryGene("t0 = { index = 0 male = { 0 = obj_a } }");
+		var precomputed = PrecomputeFor(gene);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		ApplyMiddleAccessoryValues([gene], "male", precomputed, accessoryValues);
+
+		Assert.Empty(accessoryValues);
+	}
+
+	[Fact]
+	public void ApplyMiddleAccessoryValues_FailsForGeneWithoutTemplates() {
+		// The original code indexed the middle template unconditionally, so a template-less gene
+		// failed the character's whole DNA generation. That behaviour is preserved.
+		var gene = CreateAccessoryGene(string.Empty);
+		var accessoryValues = new Dictionary<string, DNAAccessoryGeneValue>();
+
+		var e = Assert.Throws<TargetInvocationException>(
+			() => ApplyMiddleAccessoryValues([gene], "male", new(), accessoryValues));
+		Assert.IsType<ArgumentOutOfRangeException>(e.InnerException);
+		Assert.Empty(accessoryValues);
+	}
+
+	private static Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> PrecomputeFor(AccessoryGene gene) {
+		var precomputed = new Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)>();
+		foreach (var (ageSex, middleValue) in ComputeAccessoryMiddleValues(gene)) {
+			precomputed[(gene.Id, ageSex)] = middleValue;
+		}
+		return precomputed;
+	}
+
+	private static void ApplyMiddleAccessoryValues(
+		IEnumerable<AccessoryGene> missingAccessoryGenes,
+		string ageSex,
+		Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
+		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
+		InvokePrivateStaticVoid("ApplyMiddleAccessoryValues", missingAccessoryGenes, ageSex, precomputedMiddleValues, accessoryDNAValues);
 	}
 
 	private static MagickImage CreatePaletteImage(int width, int height, IReadOnlyDictionary<(int x, int y), ushort[]> rgbByPixel) {

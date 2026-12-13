@@ -23,6 +23,29 @@ internal sealed class DNAFactory {
 	private readonly ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3EyeColorToPaletteCoordinatesDict = new();
 	private readonly Dictionary<string, string[]> validCK3TemplateIdsByGeneId = [];
 
+	// Gene definitions and their middle templates depend only on the loaded CK3 genes, never on the
+	// character, so they are computed once in the constructor instead of per character.
+	private readonly Dictionary<string, MorphGene> morphGenesById = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, string> middleMorphTemplateByGeneId = new(StringComparer.Ordinal);
+	private readonly Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> accessoryMiddleValueByGeneAndAgeSex = [];
+
+	// Morph genes that have a direct equivalent in Imperator, in the order they are converted in.
+	private static readonly string[] irMorphGenesWithDirectEquivalents = [
+		"gene_head_height", "gene_head_width", "gene_head_profile",
+		"gene_head_top_height", "gene_head_top_width",
+		"gene_forehead_height", "gene_forehead_width", "gene_forehead_angle", "gene_forehead_roundness",
+		"gene_forehead_brow_height",
+		"gene_neck_length", "gene_neck_width",
+		"gene_chin_forward", "gene_chin_height", "gene_chin_width",
+		"gene_eye_distance", "gene_eye_height", "gene_eye_angle", "gene_eye_depth", "gene_eye_shut",
+		"gene_mouth_width", "gene_mouth_forward", "gene_mouth_height",
+		"gene_mouth_corner_height", "gene_mouth_corner_depth",
+		"gene_mouth_lower_lip_size", "gene_mouth_upper_lip_size",
+		"gene_jaw_forward", "gene_jaw_angle", "gene_jaw_height", "gene_jaw_width",
+		"gene_bs_jaw_def",
+		"complexion"
+	];
+
 	private readonly GenesDB ck3GenesDB;
 	private readonly AccessoryGeneMapper accessoryGeneMapper = new("configurables/accessory_genes_map.txt");
 	private readonly MorphGeneTemplateMapper morphGeneTemplateMapper = new("configurables/morph_gene_templates_map.txt");
@@ -66,6 +89,7 @@ internal sealed class DNAFactory {
 		Logger.Debug("Initializing genes database...");
 		ck3GenesDB = new GenesDB(ck3ModFS);
 		CacheValidCK3TemplateIdsByGene();
+		CacheGeneMiddleValues();
 
 		Logger.Debug("Building color conversion caches...");
 		BuildColorConversionCaches(ck3HairPalettePixels, ck3SkinPalettePixels, ck3EyePalettePixels);
@@ -79,6 +103,69 @@ internal sealed class DNAFactory {
 		foreach (var gene in ck3GenesDB.SpecialAccessoryGenes) {
 			validCK3TemplateIdsByGeneId[gene.Id] = [.. gene.GeneTemplates.Select(template => template.Id)];
 		}
+	}
+
+	/// <summary>
+	/// Caches gene lookups and the middle template of every gene. These depend only on the CK3
+	/// gene definitions, so computing them once here keeps them out of the per-character path.
+	/// </summary>
+	private void CacheGeneMiddleValues() {
+		foreach (var gene in ck3GenesDB.MorphGenes) {
+			morphGenesById[gene.Id] = gene;
+			try {
+				middleMorphTemplateByGeneId[gene.Id] = ComputeMiddleMorphTemplateName(gene);
+			} catch (ArgumentOutOfRangeException) {
+				// A gene without templates cannot get a middle template. The per-character path
+				// recomputes it and reports the failure for that character only, as it did before.
+			}
+		}
+
+		foreach (var gene in ck3GenesDB.AccessoryGenes) {
+			foreach (var (ageSex, middleValue) in ComputeAccessoryMiddleValues(gene)) {
+				accessoryMiddleValueByGeneAndAgeSex[(gene.Id, ageSex)] = middleValue;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Computes, for every age/sex the gene has a weight block for, the middle template and the
+	/// object the gene uses by default. Depends only on the gene, never on the character.
+	/// </summary>
+	private static Dictionary<string, (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> ComputeAccessoryMiddleValues(AccessoryGene gene) {
+		var middleValuesByAgeSex = new Dictionary<string, (string, WeightBlock, string?)>(StringComparer.Ordinal);
+		if (gene.GeneTemplates.Count == 0) {
+			// Reported per character by the caller, as it was before this cache existed.
+			return middleValuesByAgeSex;
+		}
+
+		var middleTemplate = ComputeMiddleAccessoryTemplate(gene);
+		foreach (var (ageSex, weightBlock) in middleTemplate.AgeSexWeightBlocks) {
+			middleValuesByAgeSex[ageSex] = (
+				middleTemplate.Id,
+				weightBlock,
+				weightBlock.GetMatchingObject(0.5)
+			);
+		}
+
+		return middleValuesByAgeSex;
+	}
+
+	private static AccessoryGeneTemplate ComputeMiddleAccessoryTemplate(AccessoryGene gene) {
+		var geneTemplates = gene.GeneTemplates
+			.OrderBy(t => t.Index)
+			.ToImmutableList();
+		return geneTemplates[geneTemplates.Count / 2];
+	}
+
+	private static string ComputeMiddleMorphTemplateName(MorphGene gene) {
+		var geneTemplates = gene.GeneTemplates
+			.OrderBy(t => t.Index)
+			.ToImmutableList();
+		var visibleGeneTemplates = geneTemplates
+			.Where(t => t.Visible)
+			.ToImmutableList();
+		var geneTemplatesToUse = visibleGeneTemplates.Count > 0 ? visibleGeneTemplates : geneTemplates;
+		return geneTemplatesToUse[geneTemplatesToUse.Count / 2].Id;
 	}
 
 	internal DNA GenerateDNA(Imperator.Characters.Character irCharacter, PortraitData irPortraitData) {
@@ -113,15 +200,11 @@ internal sealed class DNAFactory {
 		var missingMorphGenes = ck3GenesDB.MorphGenes
 			.Where(g => !morphDNAValues.ContainsKey(g.Id));
 		foreach (var gene in missingMorphGenes) {
-			var geneTemplates = gene.GeneTemplates
-				.OrderBy(t => t.Index)
-				.ToImmutableList();
-			var visibleGeneTemplates = geneTemplates
-				.Where(t => t.Visible)
-				.ToImmutableList();
-			var geneTemplatesToUse = visibleGeneTemplates.Count > 0 ? visibleGeneTemplates : geneTemplates;
-			// Get middle gene template.
-			var templateName = geneTemplatesToUse[geneTemplatesToUse.Count / 2].Id;
+			if (!middleMorphTemplateByGeneId.TryGetValue(gene.Id, out var templateName)) {
+				// Only reachable for a gene without templates; recompute so the failure is reported
+				// for this character alone, as before the cache existed.
+				templateName = ComputeMiddleMorphTemplateName(gene);
+			}
 			morphDNAValues.Add(gene.Id, new DNAGeneValue {
 				TemplateName = templateName,
 				IntSliderValue = 128,
@@ -132,19 +215,33 @@ internal sealed class DNAFactory {
 
 		var missingAccessoryGenes = ck3GenesDB.AccessoryGenes
 			.Where(g => !accessoryDNAValues.ContainsKey(g.Id));
+		ApplyMiddleAccessoryValues(missingAccessoryGenes, irCharacter.AgeSex, accessoryMiddleValueByGeneAndAgeSex, accessoryDNAValues);
+	}
+
+	/// <summary>
+	/// Fills in the middle template and default object for accessory genes that the character has no
+	/// value for yet.
+	/// </summary>
+	private static void ApplyMiddleAccessoryValues(
+		IEnumerable<AccessoryGene> missingAccessoryGenes,
+		string ageSex,
+		IReadOnlyDictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
+		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
 		foreach (var gene in missingAccessoryGenes) {
-			var geneTemplates = gene.GeneTemplates
-				.OrderBy(t => t.Index)
-				.ToImmutableList();
-			// Get middle gene template.
-			var middleTemplate = geneTemplates[geneTemplates.Count / 2];
-			if (middleTemplate.AgeSexWeightBlocks.TryGetValue(irCharacter.AgeSex, out WeightBlock? weightBlock)) {
-				var middleObjectName = weightBlock.GetMatchingObject(0.5);
-				if (middleObjectName is not null) {
-					accessoryDNAValues[gene.Id] = new(middleTemplate.Id, middleObjectName, weightBlock);
-				} else {
-					Logger.Warn($"Failed to find middle object for gene {gene.Id}!");
+			if (!precomputedMiddleValues.TryGetValue((gene.Id, ageSex), out var middleValue)) {
+				if (gene.GeneTemplates.Count == 0) {
+					// A gene without templates has no middle template. Recompute it so the failure is
+					// reported for this character alone, as it was before the cache existed.
+					ComputeMiddleAccessoryTemplate(gene);
 				}
+				// Otherwise no template has a weight block for this age/sex, so the gene is skipped.
+				continue;
+			}
+
+			if (middleValue.ObjectName is not null) {
+				accessoryDNAValues[gene.Id] = new(middleValue.TemplateId, middleValue.ObjectName, middleValue.WeightBlock);
+			} else {
+				Logger.Warn($"Failed to find middle object for gene {gene.Id}!");
 			}
 		}
 	}
@@ -204,25 +301,11 @@ internal sealed class DNAFactory {
 	}
 
 	private void ConvertMorphGenesWithDirectEquivalents(PortraitData irPortraitData, Dictionary<string, DNAGeneValue> morphDNAValues) {
-		var irMorphGenesWithDirectEquivalents = new[] {
-			"gene_head_height", "gene_head_width", "gene_head_profile",
-			"gene_head_top_height", "gene_head_top_width",
-			"gene_forehead_height", "gene_forehead_width", "gene_forehead_angle", "gene_forehead_roundness",
-			"gene_forehead_brow_height",
-			"gene_neck_length", "gene_neck_width",
-			"gene_chin_forward", "gene_chin_height", "gene_chin_width",
-			"gene_eye_distance", "gene_eye_height", "gene_eye_angle", "gene_eye_depth", "gene_eye_shut",
-			"gene_mouth_width", "gene_mouth_forward", "gene_mouth_height",
-			"gene_mouth_corner_height", "gene_mouth_corner_depth",
-			"gene_mouth_lower_lip_size", "gene_mouth_upper_lip_size",
-			"gene_jaw_forward", "gene_jaw_angle", "gene_jaw_height", "gene_jaw_width",
-			"gene_bs_jaw_def",
-			"complexion"
-		};
-
 		foreach (var geneName in irMorphGenesWithDirectEquivalents) {
 			var irGeneData = irPortraitData.MorphGenesDict[geneName];
-			var ck3Gene = ck3GenesDB.MorphGenes.First(g => g.Id == geneName);
+			if (!morphGenesById.TryGetValue(geneName, out var ck3Gene)) {
+				throw new InvalidOperationException($"Could not find CK3 morph gene {geneName}!");
+			}
 
 			var ck3TemplateName = morphGeneTemplateMapper.GetCK3Template(geneName, irGeneData.TemplateName);
 			if (ck3Gene.GeneTemplates.All(t => t.Id != ck3TemplateName)) {
@@ -611,7 +694,9 @@ internal sealed class DNAFactory {
 	private DNAGeneValue GetAgeGeneValue(Imperator.Characters.Character irCharacter) {
 		// Age is not stored in I:R character DNA.
 		const string ck3AgeGeneName = "gene_age";
-		var ck3Gene = ck3GenesDB.MorphGenes.First(g => g.Id == ck3AgeGeneName);
+		if (!morphGenesById.TryGetValue(ck3AgeGeneName, out var ck3Gene)) {
+			throw new InvalidOperationException($"Could not find CK3 morph gene {ck3AgeGeneName}!");
+		}
 		var excludedAgeTemplateNames = new HashSet<string> {"old_beauty_1", "no_aging"};
 		var possibleAgeTemplates = ck3Gene.GeneTemplates
 			.Where(t => !excludedAgeTemplateNames.Contains(t.Id))
