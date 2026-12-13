@@ -5,9 +5,13 @@ using commonItems.Mods;
 using commonItems.Serialization;
 using DotLiquid;
 using ImperatorToCK3.CK3;
+using ImperatorToCK3.CK3.Dynasties;
 using ImperatorToCK3.CK3.Legends;
+using ImperatorToCK3.CK3.Titles;
 using ImperatorToCK3.CommonUtils;
+using ImperatorToCK3.Mappers.CoA;
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -19,6 +23,36 @@ using System.Threading.Tasks;
 namespace ImperatorToCK3.Outputter;
 
 internal static class WorldOutputter {
+	private const string blankModCoaDefinitionsPath = "blankMod/output/common/coat_of_arms/coat_of_arms";
+
+	/// <summary>
+	/// Collects the emblem file names referenced by every CoA in the output mod: the generated ones
+	/// (titles and dynasties) and the ones that ship with the mod.
+	/// </summary>
+	/// <returns>
+	/// The referenced names, or null to copy every emblem. Null is returned when no referenced emblem
+	/// is found at all, which means the mod's own CoA definitions could not be read; copying every
+	/// emblem is wasteful, but dropping all of them would break every coat of arms.
+	/// </returns>
+	internal static FrozenSet<string>? CollectReferencedEmblemFileNames(
+		Title.LandedTitles titles,
+		DynastyCollection dynasties,
+		CoaMapper ck3CoaMapper,
+		string shippedCoaDefinitionsFolder = blankModCoaDefinitionsPath
+	) {
+		var coaDefinitions = CoatOfArmsOutputter.GetOutputCoaDefinitions(titles, dynasties, ck3CoaMapper)
+			.Select(coa => coa.Definition);
+		var shippedCoaDefinitions = CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(shippedCoaDefinitionsFolder);
+		var referencedEmblemFileNames = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(coaDefinitions.Concat(shippedCoaDefinitions));
+
+		if (referencedEmblemFileNames.Count == 0) {
+			Logger.Warn($"Found no emblems referenced by the coats of arms in {shippedCoaDefinitionsFolder}! Copying all emblems.");
+			return null;
+		}
+
+		return referencedEmblemFileNames;
+	}
+
 	public static void OutputWorld(World ck3World, Imperator.World imperatorWorld, Configuration config) {
 		var outputName = config.OutputModName;
 		var outputPath = Path.Combine("output", config.OutputModName);
@@ -28,6 +62,9 @@ internal static class WorldOutputter {
 		OutputModFile(outputName);
 
 		CreateFolders(outputPath);
+
+		// Only the emblems referenced by the output mod's CoAs are converted or copied.
+		var referencedEmblemFileNames = CollectReferencedEmblemFileNames(ck3World.LandedTitles, ck3World.Dynasties, ck3World.CK3CoaMapper);
 
 		Task.WaitAll(
 			GeographicalRegionOutputter.OutputRegions(outputPath, ck3World.CK3RegionMapper),
@@ -53,7 +90,7 @@ internal static class WorldOutputter {
 
 			NamedColorsOutputter.OutputNamedColors(outputPath, imperatorWorld.NamedColors, ck3World.NamedColors),
 
-			CoatOfArmsEmblemsOutputter.CopyEmblems(outputPath, imperatorWorld.ModFS),
+			CoatOfArmsEmblemsOutputter.CopyEmblems(outputPath, imperatorWorld.ModFS, referencedEmblemFileNames),
 			CoatOfArmsOutputter.OutputCoas(outputPath, ck3World.LandedTitles, ck3World.Dynasties, ck3World.CK3CoaMapper),
 			Task.Run(() => CoatOfArmsOutputter.CopyCoaPatterns(imperatorWorld.ModFS, outputPath)),
 

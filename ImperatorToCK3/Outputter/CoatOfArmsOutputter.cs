@@ -6,7 +6,6 @@ using ImperatorToCK3.Mappers.CoA;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using ZLinq;
 
 namespace ImperatorToCK3.Outputter;
 public static class CoatOfArmsOutputter {
@@ -19,7 +18,28 @@ public static class CoatOfArmsOutputter {
 			sb.AppendLine($"@{variableName}={variableValue}");
 		}
 
-		// Output CoAs for titles.
+		foreach (var (id, coaDefinition) in GetOutputCoaDefinitions(titles, dynasties, ck3CoaMapper)) {
+			sb.AppendLine($"{id}={coaDefinition}");
+		}
+
+		var coasPath = Path.Combine(outputModPath, "common/coat_of_arms/coat_of_arms");
+		var path = Path.Combine(coasPath, "zzz_IRToCK3_coas.txt");
+		await using var coasWriter = new StreamWriter(path);
+		await coasWriter.WriteAsync(sb.ToString());
+
+		Logger.IncrementProgress();
+	}
+
+	/// <summary>
+	/// Returns the CoAs that <see cref="OutputCoas"/> writes to the output mod, as pairs of title or
+	/// dynasty id and CoA definition. This is the single source of truth for which CoAs end up in
+	/// the output: the emblem filter uses it too, so the two can't drift apart.
+	/// </summary>
+	internal static IEnumerable<(string Id, string Definition)> GetOutputCoaDefinitions(
+		Title.LandedTitles titles,
+		DynastyCollection dynasties,
+		CoaMapper ck3CoaMapper
+	) {
 		foreach (var title in titles) {
 			var coa = title.CoA;
 			if (coa is null) {
@@ -31,20 +51,17 @@ public static class CoatOfArmsOutputter {
 				continue;
 			}
 
-			sb.AppendLine($"{title.Id}={coa}");
+			yield return (title.Id, coa);
 		}
 
-		// Output CoAs for dynasties.
-		foreach (var dynasty in dynasties.AsValueEnumerable().Where(d => d.CoA is not null)) {
-			sb.AppendLine($"{dynasty.Id}={dynasty.CoA}");
+		foreach (var dynasty in dynasties) {
+			var coa = dynasty.CoA;
+			if (coa is null) {
+				continue;
+			}
+
+			yield return (dynasty.Id, coa.ToString());
 		}
-
-		var coasPath = Path.Combine(outputModPath, "common/coat_of_arms/coat_of_arms");
-		var path = Path.Combine(coasPath, "zzz_IRToCK3_coas.txt");
-		await using var coasWriter = new StreamWriter(path);
-		await coasWriter.WriteAsync(sb.ToString());
-
-		Logger.IncrementProgress();
 	}
 
 	public static void CopyCoaPatterns(ModFilesystem irModFS, string outputPath) {
