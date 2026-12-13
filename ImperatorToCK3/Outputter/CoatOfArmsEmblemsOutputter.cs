@@ -142,57 +142,70 @@ internal static class CoatOfArmsEmblemsOutputter {
 	}
 
 	private static string? GetTextureFileName(string emblemBlock) {
-		const string keyword = "texture";
+		var valueStart = FindValueStart(emblemBlock, "texture");
+		return valueStart < 0 ? null : ReadToken(emblemBlock, valueStart);
+	}
+
+	/// <summary>
+	/// Returns the index of the first character of the value assigned to the given key, or -1 when the
+	/// text has no such key.
+	/// </summary>
+	private static int FindValueStart(string text, string key) {
 		var searchFrom = 0;
-		while (searchFrom < emblemBlock.Length) {
-			var keywordIndex = emblemBlock.IndexOf(keyword, searchFrom, StringComparison.Ordinal);
+		while (searchFrom < text.Length) {
+			var keywordIndex = text.IndexOf(key, searchFrom, StringComparison.Ordinal);
 			if (keywordIndex < 0) {
-				return null;
+				return -1;
 			}
 
-			searchFrom = keywordIndex + keyword.Length;
+			searchFrom = keywordIndex + key.Length;
 			// Skip occurrences inside longer keys like "texture_lists" or "my_texture".
-			if (!IsStandaloneKey(emblemBlock, keywordIndex, keyword.Length)) {
+			if (!IsStandaloneKey(text, keywordIndex, key.Length)) {
 				continue;
 			}
 
-			var valueStart = searchFrom;
-			while (valueStart < emblemBlock.Length && char.IsWhiteSpace(emblemBlock[valueStart])) {
-				++valueStart;
-			}
-			// A quoted comment can mention "texture" without it being a key.
-			if (valueStart >= emblemBlock.Length || emblemBlock[valueStart] != '=') {
+			var equalsIndex = SkipWhitespace(text, searchFrom);
+			// A quoted comment can mention the key without it being one.
+			if (equalsIndex >= text.Length || text[equalsIndex] != '=') {
 				continue;
 			}
 
-			++valueStart;
-			while (valueStart < emblemBlock.Length && char.IsWhiteSpace(emblemBlock[valueStart])) {
-				++valueStart;
-			}
-			if (valueStart >= emblemBlock.Length) {
-				return null;
-			}
-
-			var isQuoted = emblemBlock[valueStart] == '"';
-			if (isQuoted) {
-				++valueStart;
-			}
-
-			var valueEnd = valueStart;
-			while (valueEnd < emblemBlock.Length) {
-				var c = emblemBlock[valueEnd];
-				if (isQuoted ? c == '"' : char.IsWhiteSpace(c) || c == '}') {
-					break;
-				}
-				++valueEnd;
-			}
-
-			if (valueEnd > valueStart) {
-				return emblemBlock[valueStart..valueEnd];
-			}
+			return SkipWhitespace(text, equalsIndex + 1);
 		}
 
-		return null;
+		return -1;
+	}
+
+	private static int SkipWhitespace(string text, int index) {
+		while (index < text.Length && char.IsWhiteSpace(text[index])) {
+			++index;
+		}
+
+		return index;
+	}
+
+	/// <summary>
+	/// Reads the token starting at <paramref name="start"/>. A quoted token ends at its closing quote,
+	/// a bare token at whitespace, a closing brace or the end of the text.
+	/// </summary>
+	private static string? ReadToken(string text, int start) {
+		if (start >= text.Length) {
+			return null;
+		}
+
+		var isQuoted = text[start] == '"';
+		var valueStart = isQuoted ? start + 1 : start;
+
+		var valueEnd = valueStart;
+		while (valueEnd < text.Length && !IsTokenEnd(text[valueEnd], isQuoted)) {
+			++valueEnd;
+		}
+
+		return valueEnd > valueStart ? text[valueStart..valueEnd] : null;
+	}
+
+	private static bool IsTokenEnd(char character, bool isQuoted) {
+		return isQuoted ? character == '"' : char.IsWhiteSpace(character) || character == '}';
 	}
 
 	internal static void CopyEmblem(string outputModPath, string emblemFilePath) {
