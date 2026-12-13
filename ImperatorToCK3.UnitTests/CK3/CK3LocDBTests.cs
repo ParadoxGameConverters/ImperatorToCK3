@@ -6,6 +6,7 @@ using ImperatorToCK3.UnitTests.TestHelpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Xunit;
 
@@ -67,6 +68,50 @@ public class CK3LocDBTests {
 
 		Assert.Same(locDB.GetLocBlockForKey("test_key"), block);
 		Assert.Equal("Hello", block["english"]);
+	}
+
+	[Fact]
+	public void GetOrCreateLocBlock_IsThreadSafeAndReturnsOneBlockPerKey() {
+		var locDB = new TestCK3LocDB();
+		const int keyCount = 200;
+		const int iterations = 4000;
+		var createdBlocks = new System.Collections.Concurrent.ConcurrentBag<CK3LocBlock>();
+
+		System.Threading.Tasks.Parallel.For(0, iterations, i => {
+			createdBlocks.Add(locDB.GetOrCreateLocBlock($"key_{i % keyCount}"));
+		});
+
+		Assert.Equal(keyCount, locDB.Count);
+		foreach (var group in createdBlocks.GroupBy(block => block.Id)) {
+			var firstBlock = group.First();
+			Assert.All(group, block => Assert.Same(firstBlock, block));
+			Assert.Same(firstBlock, locDB.GetLocBlockForKey(group.Key));
+		}
+	}
+
+	[Fact]
+	public void AddLocForLanguage_IsThreadSafe() {
+		var locDB = new TestCK3LocDB();
+		const int keyCount = 100;
+		const int iterations = 2000;
+
+		System.Threading.Tasks.Parallel.For(0, iterations, i => {
+			var key = $"key_{i % keyCount}";
+			locDB.AddLocForLanguage(key, "english", $"loc_{i}");
+		});
+
+		Assert.Equal(keyCount, locDB.Count);
+		foreach (var block in locDB) {
+			Assert.True(block.HasLocForLanguage("english"));
+		}
+	}
+
+	[Fact]
+	public void GetHashForKey_UsesSameHashForLongKeysAsDirectMurmurHash() {
+		var key = new string('k', 300);
+		var expected = MurmurHash.Net.MurmurHash3.Hash32(System.Text.Encoding.UTF8.GetBytes(key), seed: 0);
+
+		Assert.Equal(expected, CK3LocDB.GetHashForKey(key));
 	}
 
 	[Fact]
