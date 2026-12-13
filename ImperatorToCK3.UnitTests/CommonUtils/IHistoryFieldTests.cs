@@ -180,6 +180,47 @@ public class IHistoryFieldTests {
 		Assert.Empty(field.InitialEntries);
 	}
 
+	[Fact]
+	public void EmptyFieldOperationsDoNotAllocateLazyCollections() {
+		var field = CreateField();
+
+		Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+
+		field.RemoveHistoryPastDate(new Date(100, 1, 1));
+		field.RemoveAllEntries();
+		field.GetLastEntryWithDate(new Date(100, 1, 1));
+		field.GetValue(new Date(100, 1, 1));
+
+		Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+	}
+
+	[Fact]
+	public void RemoveAllEntriesOnInitialEntriesOnlyDoesNotAllocateDatedEntries() {
+		var field = CreateField();
+		field.AddEntryToHistory(null, "setter", "initial1");
+		field.AddEntryToHistory(null, "setter", "initial2");
+
+		var removed = field.RemoveAllEntries(_ => true);
+
+		Assert.Equal(2, removed);
+		Assert.Empty(field.InitialEntries);
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+	}
+
+	[Fact]
+	public void RemoveHistoryPastDateClearsAllDatedEntriesInOnePassWhenDateIsEarlier() {
+		var field = CreateField();
+		field.AddEntryToHistory(new Date(100, 1, 1), "setter", "first");
+		field.AddEntryToHistory(new Date(200, 1, 1), "setter", "second");
+
+		field.RemoveHistoryPastDate(new Date(50, 1, 1));
+
+		Assert.Empty(field.DateToEntriesDict);
+		Assert.Null(field.GetValue(new Date(200, 1, 1)));
+	}
+
 	private static object? GetBackingFieldValue(object target, string fieldName) {
 		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}

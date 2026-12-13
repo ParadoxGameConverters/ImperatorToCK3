@@ -81,9 +81,14 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	private readonly System.Threading.Lock insertionLock = new();
 	
 	public CK3LocBlock GetOrCreateLocBlock(string id) {
+		// Most calls hit an existing block; take the lock only when a new one must be created.
+		if (TryGetValue(id, out var existingLocBlock)) {
+			return existingLocBlock;
+		}
+
 		lock (insertionLock) {
-			if (TryGetValue(id, out var locBlock)) {
-				return locBlock;
+			if (TryGetValue(id, out existingLocBlock)) {
+				return existingLocBlock;
 			}
 
 			// Check for hash collision.
@@ -95,7 +100,7 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 			}
 
 			// Create new loc block.
-			locBlock = new CK3LocBlock(id, ConverterGlobals.PrimaryLanguage);
+			var locBlock = new CK3LocBlock(id, ConverterGlobals.PrimaryLanguage);
 			Add(locBlock);
 			return locBlock;
 		}
@@ -120,10 +125,8 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
 	public void AddLocForLanguage(string key, string language, string loc) {
-		lock (insertionLock) {
-			var locBlock = GetOrCreateLocBlock(key);
-			locBlock[language] = loc;
-		}
+		var locBlock = GetOrCreateLocBlock(key);
+		locBlock[language] = loc;
 	}
 
 	public string? GetYmlLocLineForLanguage(string key, string language) {
@@ -157,10 +160,17 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
     internal static uint GetHashForKey(string key) {
-		// Encode key into rented buffer to avoid allocating a dedicated byte[] for every key.
+		const int maxStackBytes = 256;
 		var enc = System.Text.Encoding.UTF8;
-		var pool = ArrayPool<byte>.Shared;
 		int maxBytes = enc.GetMaxByteCount(key.Length);
+		if (maxBytes <= maxStackBytes) {
+			Span<byte> buffer = stackalloc byte[maxStackBytes];
+			int bytesWritten = enc.GetBytes(key.AsSpan(), buffer);
+			return MurmurHash3.Hash32(buffer[..bytesWritten], seed: 0);
+		}
+
+		// Long keys are rare; rent a buffer to avoid allocating a dedicated byte[].
+		var pool = ArrayPool<byte>.Shared;
 		byte[]? rented = pool.Rent(maxBytes);
 		try {
 			int bytesWritten = enc.GetBytes(key, 0, key.Length, rented, 0);

@@ -25,27 +25,25 @@ internal static class CoatOfArmsEmblemsOutputter {
 		Logger.IncrementProgress();
 	}
 
-	private static void CopyEmblem(string outputModPath, string emblemFilePath) {
+	internal static void CopyEmblem(string outputModPath, string emblemFilePath) {
 		var fileName = CommonFunctions.TrimPath(emblemFilePath);
+		var outputPath = Path.Combine(outputModPath, "gfx/coat_of_arms/colored_emblems", fileName);
 
 		// Load an image.
-		MagickImage image;
 		try {
-			image = new(emblemFilePath);
+			using var image = new MagickImage(emblemFilePath);
 			image.Negate(channels: Channels.Red);
+
+			// Write the image to new file.
+			try {
+				image.Write(outputPath);
+			} catch (Exception ex) {
+				Logger.Debug($"Exception occurred while writing {outputPath}: {ex}");
+				Logger.Warn($"Failed to write colored emblem {fileName}. CoAs using this emblem will be broken.");
+			}
 		} catch (Exception ex) {
 			Logger.Debug($"Exception occurred while loading {emblemFilePath}: {ex}");
 			Logger.Warn($"Failed to load colored emblem {fileName}. CoAs using this emblem will be broken.");
-			return;
-		}
-
-		// Write the image to new file.
-		var outputPath = Path.Combine(outputModPath, "gfx/coat_of_arms/colored_emblems", fileName);
-		try {
-			image.Write(outputPath);
-		} catch (Exception ex) {
-			Logger.Debug($"Exception occurred while writing {outputPath}: {ex}");
-			Logger.Warn($"Failed to write colored emblem {fileName}. CoAs using this emblem will be broken.");
 		}
 	}
 

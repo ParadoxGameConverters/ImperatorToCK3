@@ -6,6 +6,7 @@ using ImperatorToCK3.CommonUtils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Xunit;
 
 namespace ImperatorToCK3.UnitTests.CommonUtils;
@@ -380,5 +381,27 @@ public class HistoryTests {
 		Assert.NotNull(traits);
 		Assert.Collection(traits,
 			trait => Assert.Equal("infertile", trait.ToString()));
+	}
+
+	[Fact]
+	public void SerializingAndPruningEmptyFieldsDoesNotAllocateLazyCollections() {
+		var factory = new HistoryFactory.HistoryFactoryBuilder()
+			.WithSimpleField("culture", "culture", initialValue: null)
+			.WithLiteralField("name", "name")
+			.WithDiffField("traits", "add_trait", "remove_trait")
+			.Build();
+		var history = factory.GetHistory();
+
+		history.Serialize(indent: "", withBraces: false);
+		history.RemoveHistoryPastDate(new Date(100, 1, 1));
+
+		foreach (var field in history.Fields) {
+			Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+			Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+		}
+	}
+
+	private static object? GetBackingFieldValue(object target, string fieldName) {
+		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}
 }

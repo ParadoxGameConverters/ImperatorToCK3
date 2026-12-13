@@ -2,6 +2,7 @@ using commonItems.Mods;
 using ImageMagick;
 using ImperatorToCK3.Outputter;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Xunit;
@@ -108,6 +109,44 @@ public class CoatOfArmsEmblemsOutputterTests {
 			await CoatOfArmsEmblemsOutputter.CopyEmblems(outputModPath, new ModFilesystem(modRoot, Array.Empty<Mod>()));
 
 			Assert.False(File.Exists(Path.Combine(outputModPath, "gfx", "coat_of_arms", "textured_emblems", "textured_test.png")));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	[Fact]
+	public async Task CopyEmblemsConvertsMultipleColoredEmblems() {
+		var tempRoot = CreateTempDir();
+		try {
+			var modRoot = Path.Combine(tempRoot, "imperator");
+			var outputModPath = Path.Combine(tempRoot, "outputMod");
+			CreateEmblemDirectories(modRoot);
+			CreateEmblemDirectories(outputModPath);
+
+			var colors = new[] {
+				new MagickColor(0, 10, 20), new MagickColor(0, 30, 40), new MagickColor(0, 50, 60),
+				new MagickColor(0, 70, 80), new MagickColor(0, 90, 100),
+			};
+			var inputPaths = new List<string>();
+			for (var i = 0; i < colors.Length; ++i) {
+				var inputPath = Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", $"emblem_{i}.png");
+				CreateSolidPng(inputPath, colors[i]);
+				inputPaths.Add(inputPath);
+			}
+
+			await CoatOfArmsEmblemsOutputter.CopyEmblems(outputModPath, new ModFilesystem(modRoot, Array.Empty<Mod>()));
+
+			foreach (var inputPath in inputPaths) {
+				var outputPath = Path.Combine(outputModPath, "gfx", "coat_of_arms", "colored_emblems", Path.GetFileName(inputPath));
+				Assert.True(File.Exists(outputPath));
+				using var inputImage = new MagickImage(inputPath);
+				using var outputImage = new MagickImage(outputPath);
+				var inputPixel = inputImage.GetPixels().GetPixel(0, 0).ToColor()!;
+				var outputPixel = outputImage.GetPixels().GetPixel(0, 0).ToColor()!;
+				Assert.True(outputPixel.R > inputPixel.R);
+				Assert.Equal(inputPixel.G, outputPixel.G);
+				Assert.Equal(inputPixel.B, outputPixel.B);
+			}
 		} finally {
 			TryDeleteDir(tempRoot);
 		}

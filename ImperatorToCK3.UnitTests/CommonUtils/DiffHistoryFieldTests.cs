@@ -200,6 +200,34 @@ public class DiffHistoryFieldTests {
 		Assert.Empty(field.InitialEntries);
 	}
 
+	[Fact]
+	public void EmptyFieldOperationsDoNotAllocateLazyCollections() {
+		var field = CreateField();
+		IHistoryField historyField = field;
+
+		historyField.RemoveHistoryPastDate(new Date(100, 1, 1));
+		historyField.RemoveAllEntries();
+		historyField.GetLastEntryWithDate(new Date(100, 1, 1));
+		historyField.GetValue(new Date(100, 1, 1));
+
+		Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+		Assert.Empty(GetValueSet(field, new Date(100, 1, 1)));
+	}
+
+	[Fact]
+	public void RemoveAllEntriesOnInitialEntriesOnlyDoesNotAllocateDatedEntries() {
+		var field = CreateField();
+		field.AddEntryToHistory(null, "insert", "item1");
+		IHistoryField historyField = field;
+
+		var removed = historyField.RemoveAllEntries(_ => true);
+
+		Assert.Equal(1, removed);
+		Assert.Empty(field.InitialEntries);
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+	}
+
 	private static object? GetBackingFieldValue(object target, string fieldName) {
 		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}

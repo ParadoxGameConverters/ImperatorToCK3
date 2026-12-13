@@ -25,6 +25,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Xunit;
 
 namespace ImperatorToCK3.UnitTests.CK3.Characters;
@@ -519,5 +520,90 @@ public class CK3CharacterTests {
 			fatherOfLandedCharacter,
 			landedCharacter,
 		]);
+	}
+
+	[Fact]
+	public void ChildrenReflectCurrentParentLinks() {
+		var characters = new CharacterCollection();
+		var father1 = new Character("father1", "Father One", new Date(800, 1, 1), characters);
+		var father2 = new Character("father2", "Father Two", new Date(800, 1, 1), characters);
+		var mother = new Character("mother1", "Mother", new Date(800, 1, 1), characters) { Female = true };
+		var child = new Character("child1", "Child", new Date(830, 1, 1), characters);
+		characters.Add(father1);
+		characters.Add(father2);
+		characters.Add(mother);
+		characters.Add(child);
+
+		child.Father = father1;
+		child.Mother = mother;
+
+		father1.Children.Should().ContainSingle().Which.Should().BeSameAs(child);
+		mother.Children.Should().ContainSingle().Which.Should().BeSameAs(child);
+		father2.Children.Should().BeEmpty();
+
+		child.Father = father2;
+
+		father1.Children.Should().BeEmpty();
+		father2.Children.Should().ContainSingle().Which.Should().BeSameAs(child);
+
+		child.Father = null;
+		child.Mother = null;
+
+		father2.Children.Should().BeEmpty();
+		mother.Children.Should().BeEmpty();
+	}
+
+	[Fact]
+	public void ChildrenOfCharacterWithoutLinksIsEmptyEvenWhenOthersHaveLinks() {
+		var characters = new CharacterCollection();
+		var parent = new Character("parent", "Parent", new Date(800, 1, 1), characters);
+		var unrelatedParent = new Character("unrelated_parent", "Unrelated Parent", new Date(800, 1, 1), characters);
+		var child = new Character("child", "Child", new Date(830, 1, 1), characters);
+		characters.Add(parent);
+		characters.Add(unrelatedParent);
+		characters.Add(child);
+		child.Father = unrelatedParent;
+
+		parent.Children.Should().BeEmpty();
+		unrelatedParent.Children.Should().ContainSingle().Which.Should().BeSameAs(child);
+	}
+
+	[Fact]
+	public void ChildrenExcludeChildrenRemovedFromCollection() {
+		var characters = new CharacterCollection();
+		var father = new Character("father", "Father", new Date(800, 1, 1), characters);
+		var keptChild = new Character("kept_child", "Kept Child", new Date(830, 1, 1), characters);
+		var removedChild = new Character("removed_child", "Removed Child", new Date(831, 1, 1), characters);
+		characters.Add(father);
+		characters.Add(keptChild);
+		characters.Add(removedChild);
+		keptChild.Father = father;
+		removedChild.Father = father;
+
+		characters.Remove("removed_child");
+
+		// The removed character keeps its father entry, so only the collection membership tells
+		// it apart from a character that is still part of the world.
+		father.Children.Should().ContainSingle().Which.Should().BeSameAs(keptChild);
+	}
+
+	[Fact]
+	public void InitSpousesAndConcubinesCachesDoNotAllocateEmptyHistoryCollections() {
+		var characters = new CharacterCollection();
+		var character = new Character("character", "Name", new Date(800, 1, 1), characters);
+		characters.Add(character);
+
+		character.InitSpousesCache();
+		character.InitConcubinesCache();
+
+		foreach (var fieldName in new[] { "spouses", "concubines" }) {
+			var field = character.History.Fields[fieldName];
+			Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+			Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+		}
+	}
+
+	private static object? GetBackingFieldValue(object target, string fieldName) {
+		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}
 }

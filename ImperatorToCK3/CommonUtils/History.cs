@@ -55,6 +55,10 @@ internal sealed class History : IPDXSerializable {
 
 		var entriesByDate = new SortedDictionary<Date, List<KeyValuePair<string, object>>>(); // <date, list<effect name, value>>
 		foreach (var field in Fields) {
+			if (!field.HasDatedEntries) {
+				continue;
+			}
+
 			foreach (var (date, entries) in field.DateToEntriesDict) {
 				if (entries.Count == 0) {
 					continue;
