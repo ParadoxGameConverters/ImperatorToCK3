@@ -12,6 +12,48 @@ namespace ImperatorToCK3.UnitTests.Outputter;
 
 public class TitlesOutputterTests {
 	[Fact]
+	public async Task CountyCapitalBaronyIsOutputBeforeTheOtherBaronies() {
+		var titles = new Title.LandedTitles();
+		// The capital barony is the first one in the county block; its id is the last one alphabetically.
+		titles.LoadTitles(
+			new BufferedReader("""
+				c_test = {
+					b_zzz_capital = { province = 1 }
+					b_aaa = { province = 2 }
+				}
+				"""),
+			new commonItems.Colors.ColorFactory()
+		);
+
+		var outputModPath = Path.Combine(
+			Path.GetTempPath(), "ImperatorToCK3_UnitTests", "TitlesOutputter", Guid.NewGuid().ToString("N"));
+		try {
+			SystemUtils.TryCreateFolder(Path.Combine(outputModPath, "history", "titles"));
+			var landedTitlesPath = Path.Combine(outputModPath, "common", "landed_titles", "00_landed_titles.txt");
+			SystemUtils.TryCreateFolder(CommonFunctions.GetPath(landedTitlesPath));
+
+			await TitlesOutputter.OutputTitles(outputModPath, titles);
+
+			var text = TextTestUtils.NormalizeNewlines(
+				await File.ReadAllTextAsync(landedTitlesPath, TestContext.Current.CancellationToken));
+
+			// CK3 treats the first barony in a county block as the county capital.
+			Assert.True(
+				text.IndexOf("b_zzz_capital", StringComparison.Ordinal) < text.IndexOf("b_aaa", StringComparison.Ordinal),
+				$"Capital barony should be output first. Actual output:{Environment.NewLine}{text}"
+			);
+		} finally {
+			try {
+				if (Directory.Exists(outputModPath)) {
+					Directory.Delete(outputModPath, recursive: true);
+				}
+			} catch {
+				// Best-effort cleanup only.
+			}
+		}
+	}
+
+	[Fact]
 	public async Task TitlesAreOutputted() {
 		const string outputModPath = "output/outputMod";
 
