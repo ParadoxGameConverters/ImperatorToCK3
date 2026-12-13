@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Mods;
 using ImageMagick;
 using System;
@@ -86,6 +86,12 @@ internal static class CoatOfArmsEmblemsOutputter {
 				}
 
 				searchFrom = keywordIndex + keyword.Length;
+				// The keyword has to be a block key of its own. Without this, "colored_emblem" would
+				// also match inside keys like "colored_emblem_texture_lists".
+				if (!IsStandaloneKey(coaDefinition, keywordIndex, keyword.Length)) {
+					continue;
+				}
+
 				var openBraceIndex = coaDefinition.IndexOf('{', searchFrom);
 				if (openBraceIndex < 0) {
 					break;
@@ -100,6 +106,20 @@ internal static class CoatOfArmsEmblemsOutputter {
 				searchFrom = closeBraceIndex + 1;
 			}
 		}
+	}
+
+	/// <summary>
+	/// True when the text at <paramref name="index"/> is not part of a longer identifier.
+	/// </summary>
+	private static bool IsStandaloneKey(string text, int index, int length) {
+		var beforeIsIdentifier = index > 0 && IsIdentifierChar(text[index - 1]);
+		var afterIndex = index + length;
+		var afterIsIdentifier = afterIndex < text.Length && IsIdentifierChar(text[afterIndex]);
+		return !beforeIsIdentifier && !afterIsIdentifier;
+	}
+
+	private static bool IsIdentifierChar(char character) {
+		return char.IsLetterOrDigit(character) || character == '_';
 	}
 
 	private static int FindMatchingBrace(string text, int openBraceIndex) {
@@ -123,39 +143,56 @@ internal static class CoatOfArmsEmblemsOutputter {
 
 	private static string? GetTextureFileName(string emblemBlock) {
 		const string keyword = "texture";
-		var keywordIndex = emblemBlock.IndexOf(keyword, StringComparison.Ordinal);
-		if (keywordIndex < 0) {
-			return null;
-		}
-
-		var equalsIndex = emblemBlock.IndexOf('=', keywordIndex + keyword.Length);
-		if (equalsIndex < 0) {
-			return null;
-		}
-
-		var valueStart = equalsIndex + 1;
-		while (valueStart < emblemBlock.Length && char.IsWhiteSpace(emblemBlock[valueStart])) {
-			++valueStart;
-		}
-		if (valueStart >= emblemBlock.Length) {
-			return null;
-		}
-
-		var isQuoted = emblemBlock[valueStart] == '"';
-		if (isQuoted) {
-			++valueStart;
-		}
-
-		var valueEnd = valueStart;
-		while (valueEnd < emblemBlock.Length) {
-			var c = emblemBlock[valueEnd];
-			if (isQuoted ? c == '"' : char.IsWhiteSpace(c) || c == '}') {
-				break;
+		var searchFrom = 0;
+		while (searchFrom < emblemBlock.Length) {
+			var keywordIndex = emblemBlock.IndexOf(keyword, searchFrom, StringComparison.Ordinal);
+			if (keywordIndex < 0) {
+				return null;
 			}
-			++valueEnd;
+
+			searchFrom = keywordIndex + keyword.Length;
+			// Skip occurrences inside longer keys like "texture_lists" or "my_texture".
+			if (!IsStandaloneKey(emblemBlock, keywordIndex, keyword.Length)) {
+				continue;
+			}
+
+			var valueStart = searchFrom;
+			while (valueStart < emblemBlock.Length && char.IsWhiteSpace(emblemBlock[valueStart])) {
+				++valueStart;
+			}
+			// A quoted comment can mention "texture" without it being a key.
+			if (valueStart >= emblemBlock.Length || emblemBlock[valueStart] != '=') {
+				continue;
+			}
+
+			++valueStart;
+			while (valueStart < emblemBlock.Length && char.IsWhiteSpace(emblemBlock[valueStart])) {
+				++valueStart;
+			}
+			if (valueStart >= emblemBlock.Length) {
+				return null;
+			}
+
+			var isQuoted = emblemBlock[valueStart] == '"';
+			if (isQuoted) {
+				++valueStart;
+			}
+
+			var valueEnd = valueStart;
+			while (valueEnd < emblemBlock.Length) {
+				var c = emblemBlock[valueEnd];
+				if (isQuoted ? c == '"' : char.IsWhiteSpace(c) || c == '}') {
+					break;
+				}
+				++valueEnd;
+			}
+
+			if (valueEnd > valueStart) {
+				return emblemBlock[valueStart..valueEnd];
+			}
 		}
 
-		return valueEnd > valueStart ? emblemBlock[valueStart..valueEnd] : null;
+		return null;
 	}
 
 	internal static void CopyEmblem(string outputModPath, string emblemFilePath) {
@@ -206,7 +243,8 @@ internal static class CoatOfArmsEmblemsOutputter {
 	/// Converts the colored emblems and copies the textured emblems that the output CoAs reference.
 	/// </summary>
 	/// <param name="referencedEmblemFileNames">
-	/// Emblem file names referenced by the CoAs the converter writes, or null to copy every emblem.
+	/// Emblem file names referenced by the output mod's CoAs (the generated ones and the ones that
+	/// ship with the mod), or null to copy every emblem.
 	/// </param>
 	public static async Task CopyEmblems(string outputModPath, ModFilesystem imperatorModFS, FrozenSet<string>? referencedEmblemFileNames = null) {
 		await Task.WhenAll(

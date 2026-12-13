@@ -6,7 +6,6 @@ using ImperatorToCK3.Mappers.CoA;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using ZLinq;
 
 namespace ImperatorToCK3.Outputter;
 public static class CoatOfArmsOutputter {
@@ -19,24 +18,8 @@ public static class CoatOfArmsOutputter {
 			sb.AppendLine($"@{variableName}={variableValue}");
 		}
 
-		// Output CoAs for titles.
-		foreach (var title in titles) {
-			var coa = title.CoA;
-			if (coa is null) {
-				continue;
-			}
-			
-			// If the title's CoA is the same as in CoaMapper, we don't need to output the CoA (because it's already in the CK3 mod filesystem).
-			if (ck3CoaMapper.GetCoaForFlagName(title.Id, warnIfMissing: false) == coa) {
-				continue;
-			}
-
-			sb.AppendLine($"{title.Id}={coa}");
-		}
-
-		// Output CoAs for dynasties.
-		foreach (var dynasty in dynasties.AsValueEnumerable().Where(d => d.CoA is not null)) {
-			sb.AppendLine($"{dynasty.Id}={dynasty.CoA}");
+		foreach (var (id, coaDefinition) in GetOutputCoaDefinitions(titles, dynasties, ck3CoaMapper)) {
+			sb.AppendLine($"{id}={coaDefinition}");
 		}
 
 		var coasPath = Path.Combine(outputModPath, "common/coat_of_arms/coat_of_arms");
@@ -48,29 +31,37 @@ public static class CoatOfArmsOutputter {
 	}
 
 	/// <summary>
-	/// Returns the CoA definitions that <see cref="OutputCoas"/> writes to the output mod.
-	/// Used to find out which emblem files the output actually references.
+	/// Returns the CoAs that <see cref="OutputCoas"/> writes to the output mod, as pairs of title or
+	/// dynasty id and CoA definition. This is the single source of truth for which CoAs end up in
+	/// the output: the emblem filter uses it too, so the two can't drift apart.
 	/// </summary>
-	internal static List<string> GetOutputCoaDefinitions(Title.LandedTitles titles, DynastyCollection dynasties, CoaMapper ck3CoaMapper) {
-		var coaDefinitions = new List<string>();
+	internal static IEnumerable<(string Id, string Definition)> GetOutputCoaDefinitions(
+		Title.LandedTitles titles,
+		DynastyCollection dynasties,
+		CoaMapper ck3CoaMapper
+	) {
 		foreach (var title in titles) {
 			var coa = title.CoA;
 			if (coa is null) {
 				continue;
 			}
-			// A CoA identical to the one in CoaMapper is already in the CK3 mod filesystem.
+			
+			// If the title's CoA is the same as in CoaMapper, we don't need to output the CoA (because it's already in the CK3 mod filesystem).
 			if (ck3CoaMapper.GetCoaForFlagName(title.Id, warnIfMissing: false) == coa) {
 				continue;
 			}
 
-			coaDefinitions.Add(coa);
+			yield return (title.Id, coa);
 		}
 
-		foreach (var dynasty in dynasties.AsValueEnumerable().Where(d => d.CoA is not null)) {
-			coaDefinitions.Add(dynasty.CoA!.ToString());
-		}
+		foreach (var dynasty in dynasties) {
+			var coa = dynasty.CoA;
+			if (coa is null) {
+				continue;
+			}
 
-		return coaDefinitions;
+			yield return (dynasty.Id, coa.ToString());
+		}
 	}
 
 	public static void CopyCoaPatterns(ModFilesystem irModFS, string outputPath) {

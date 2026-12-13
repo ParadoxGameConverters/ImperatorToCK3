@@ -135,6 +135,28 @@ public class CoatOfArmsEmblemsOutputterTests {
 	/// otherwise emblems used only by the shipped ones are dropped from the output.
 	/// </summary>
 	[Fact]
+	public void CollectReferencedEmblemFileNamesReturnsNullWhenNothingIsReferenced() {
+		var tempRoot = CreateTempDir();
+		try {
+			var emptyCoaFolder = Path.Combine(tempRoot, "blankMod", "output", "common", "coat_of_arms", "coat_of_arms");
+			Directory.CreateDirectory(emptyCoaFolder);
+
+			// No titles, no dynasties and no shipped CoA definitions: the scan finds nothing. Copying
+			// nothing would break every coat of arms, so the caller is told to copy everything.
+			var referenced = WorldOutputter.CollectReferencedEmblemFileNames(
+				new Title.LandedTitles(),
+				new DynastyCollection(),
+				new CoaMapper(),
+				emptyCoaFolder
+			);
+
+			Assert.Null(referenced);
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	[Fact]
 	public void CollectReferencedEmblemFileNamesIncludesGeneratedAndShippedCoas() {
 		var tempRoot = CreateTempDir();
 		try {
@@ -261,6 +283,49 @@ public class CoatOfArmsEmblemsOutputterTests {
 		]);
 
 		Assert.Equal(new[] { "ce_unquoted.dds" }, referenced);
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesIgnoresTextureListKeys() {
+		// "colored_emblem_texture_lists" and "pattern_texture_lists" are real CK3 keys. Without a
+		// word boundary check the scan would treat the list body as a "colored_emblem" block and pull
+		// emblems out of it that no CoA actually uses.
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""
+			colored_emblem_texture_lists = {
+				charge = {
+					10 = "ce_anchor.dds"
+					texture = "ce_from_list.dds"
+				}
+			}
+			pattern_texture_lists = {
+				solid = "pattern_solid.tga"
+			}
+			d_test = {
+				colored_emblem = { texture = "ce_real.dds" }
+			}
+			"""
+		]);
+
+		Assert.Equal(new[] { "ce_real.dds" }, referenced);
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesSkipsKeysThatMerelyContainTexture() {
+		// "my_texture" ends in the word "texture" and has a value. Only a real "texture" key may be
+		// picked up, otherwise a CoA would be attributed an emblem it never uses (and the real one missed).
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""
+			d_test = {
+				colored_emblem = {
+					my_texture = "ce_wrong.dds"
+					texture = "ce_right.dds"
+				}
+			}
+			"""
+		]);
+
+		Assert.Equal(new[] { "ce_right.dds" }, referenced);
 	}
 
 	[Fact]

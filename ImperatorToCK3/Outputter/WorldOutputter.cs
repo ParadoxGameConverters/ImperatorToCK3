@@ -23,22 +23,35 @@ using System.Threading.Tasks;
 namespace ImperatorToCK3.Outputter;
 
 internal static class WorldOutputter {
+	private const string blankModCoaDefinitionsPath = "blankMod/output/common/coat_of_arms/coat_of_arms";
+
 	/// <summary>
 	/// Collects the emblem file names referenced by every CoA in the output mod: the generated ones
 	/// (titles and dynasties) and the ones that ship with the mod.
 	/// </summary>
-	internal static FrozenSet<string> CollectReferencedEmblemFileNames(
+	/// <returns>
+	/// The referenced names, or null to copy every emblem. Null is returned when no referenced emblem
+	/// is found at all, which means the mod's own CoA definitions could not be read; copying every
+	/// emblem is wasteful, but dropping all of them would break every coat of arms.
+	/// </returns>
+	internal static FrozenSet<string>? CollectReferencedEmblemFileNames(
 		Title.LandedTitles titles,
 		DynastyCollection dynasties,
 		CoaMapper ck3CoaMapper,
 		string shippedCoaDefinitionsFolder = blankModCoaDefinitionsPath
 	) {
-		var coaDefinitions = CoatOfArmsOutputter.GetOutputCoaDefinitions(titles, dynasties, ck3CoaMapper);
-		coaDefinitions.AddRange(CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(shippedCoaDefinitionsFolder));
-		return CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(coaDefinitions);
-	}
+		var coaDefinitions = CoatOfArmsOutputter.GetOutputCoaDefinitions(titles, dynasties, ck3CoaMapper)
+			.Select(coa => coa.Definition);
+		var shippedCoaDefinitions = CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(shippedCoaDefinitionsFolder);
+		var referencedEmblemFileNames = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(coaDefinitions.Concat(shippedCoaDefinitions));
 
-	private const string blankModCoaDefinitionsPath = "blankMod/output/common/coat_of_arms/coat_of_arms";
+		if (referencedEmblemFileNames.Count == 0) {
+			Logger.Warn($"Found no emblems referenced by the coats of arms in {shippedCoaDefinitionsFolder}! Copying all emblems.");
+			return null;
+		}
+
+		return referencedEmblemFileNames;
+	}
 
 	public static void OutputWorld(World ck3World, Imperator.World imperatorWorld, Configuration config) {
 		var outputName = config.OutputModName;
