@@ -283,8 +283,10 @@ internal static class BookmarkOutputter {
 		using (var flatmapMagickImage = new MagickImage(flatmapPath)) {
 			flatmapMagickImage.Scale(2160, 1080);
 			flatmapMagickImage.Crop(1920, 1080);
-			byte[] flatmapPngBytes = flatmapMagickImage.ToByteArray(MagickFormat.Png);
-			await using var flatmapStream = new MemoryStream(flatmapPngBytes);
+			// BMP is lossless and far cheaper to encode and decode than PNG, which matters because
+			// these are full-screen images.
+			byte[] flatmapBmpBytes = flatmapMagickImage.ToByteArray(MagickFormat.Bmp);
+			await using var flatmapStream = new MemoryStream(flatmapBmpBytes);
 			using var bookmarkMapImage = await Image.LoadAsync(flatmapStream);
 
 			var mapData = ck3World.MapData;
@@ -294,9 +296,8 @@ internal static class BookmarkOutputter {
 				await DrawPlayerTitleOnMap(config, ck3World.Characters, playerTitle, mapData, provincesImage, provDefs, bookmarkMapImage);
 			}
 
-			var outputPath = Path.Combine("output", config.OutputModName, "gfx/interface/bookmarks/bm_converted.png");
-			await bookmarkMapImage.SaveAsPngAsync(outputPath);
-			await ResaveImageAsDDS(outputPath);
+			var outputPath = Path.Combine("output", config.OutputModName, "gfx/interface/bookmarks/bm_converted.dds");
+			await WriteImageAsDds(bookmarkMapImage, outputPath, opaque: true);
 		}
 	}
 
@@ -334,10 +335,9 @@ internal static class BookmarkOutputter {
 		var highlightPath = Path.Combine(
 			"output",
 			config.OutputModName,
-			$"gfx/interface/bookmarks/bm_converted_bm_converted_{holder.Id}.png"
+			$"gfx/interface/bookmarks/bm_converted_bm_converted_{holder.Id}.dds"
 		);
-		await realmHighlightImage.SaveAsPngAsync(highlightPath);
-		await ResaveImageAsDDS(highlightPath);
+		await WriteImageAsDds(realmHighlightImage, highlightPath, opaque: false);
 
 		// Add the image on top of blank map image.
 		// Make the realm on map semi-transparent.
@@ -386,10 +386,27 @@ internal static class BookmarkOutputter {
 		return provinceIdsToColor;
 	}
 
-	private static async Task ResaveImageAsDDS(string imagePath) {
-		using (var magickImage = new MagickImage(imagePath)) {
-			await magickImage.WriteAsync(Path.ChangeExtension(imagePath, ".dds"));
+	/// <summary>
+	/// Writes an image as DDS. ImageSharp cannot encode DDS, so the image is handed to Magick.NET
+	/// through an in-memory intermediate. DXT5 is requested explicitly because the bookmark images
+	/// need the alpha channel (the realm highlight is drawn semi-transparent) and Magick would
+	/// otherwise pick DXT1.
+	/// </summary>
+	/// <param name="opaque">
+	/// True when the image has no transparency. BMP is then used as the intermediate, which is much
+	/// cheaper to encode and decode than PNG. Images with transparency must use PNG, because the BMP
+	/// round-trip does not reproduce the alpha channel exactly.
+	/// </param>
+	private static async Task WriteImageAsDds(Image image, string ddsPath, bool opaque) {
+		await using var intermediateStream = new MemoryStream();
+		if (opaque) {
+			await image.SaveAsBmpAsync(intermediateStream);
+		} else {
+			await image.SaveAsPngAsync(intermediateStream);
 		}
-		FileHelper.DeleteWithRetries(imagePath);
+		intermediateStream.Position = 0;
+		using var magickImage = new MagickImage(intermediateStream);
+		magickImage.Settings.SetDefine(MagickFormat.Dds, "compression", "dxt5");
+		await magickImage.WriteAsync(ddsPath);
 	}
 }

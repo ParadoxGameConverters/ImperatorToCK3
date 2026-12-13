@@ -1,5 +1,10 @@
+using commonItems;
 using commonItems.Mods;
 using ImageMagick;
+using ImperatorToCK3.CK3;
+using ImperatorToCK3.CK3.Dynasties;
+using ImperatorToCK3.CK3.Titles;
+using ImperatorToCK3.Mappers.CoA;
 using ImperatorToCK3.Outputter;
 using System;
 using System.Collections.Generic;
@@ -48,6 +53,223 @@ public class CoatOfArmsEmblemsOutputterTests {
 		} finally {
 			TryDeleteDir(tempRoot);
 		}
+	}
+
+	[Fact]
+	public void ReadCoaDefinitionFilesReturnsContentsOfTextFiles() {
+		var tempRoot = CreateTempDir();
+		try {
+			var coaFolder = Path.Combine(tempRoot, "coat_of_arms");
+			Directory.CreateDirectory(coaFolder);
+			File.WriteAllText(Path.Combine(coaFolder, "attributed_arms.txt"), """d_a = { colored_emblem = { texture = "ce_a.dds" } }""");
+			File.WriteAllText(Path.Combine(coaFolder, "more_arms.txt"), """d_b = { textured_emblem = { texture = "te_b.dds" } }""");
+			File.WriteAllText(Path.Combine(coaFolder, "readme.md"), "ignored");
+
+			var definitions = CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(coaFolder);
+
+			Assert.Equal(2, definitions.Count);
+			Assert.Contains(definitions, definition => definition.Contains("ce_a.dds"));
+			Assert.Contains(definitions, definition => definition.Contains("te_b.dds"));
+
+			var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(definitions);
+			Assert.Equal(new[] { "ce_a.dds", "te_b.dds" }, System.Linq.Enumerable.OrderBy(referenced, name => name));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	[Fact]
+	public void ReadCoaDefinitionFilesReturnsEmptyListForMissingFolder() {
+		var tempRoot = CreateTempDir();
+		try {
+			var definitions = CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(Path.Combine(tempRoot, "does_not_exist"));
+
+			Assert.Empty(definitions);
+			Assert.Empty(CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(definitions));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	/// <summary>
+	/// The mod ships CoAs of its own that the converter copies as-is. Their emblems are not part of the
+	/// generated CoA definitions, so scanning only the generated ones used to drop them from the output.
+	/// </summary>
+	[Fact]
+	public async Task CopyEmblemsKeepsEmblemsReferencedOnlyByShippedCoas() {
+		var tempRoot = CreateTempDir();
+		try {
+			var modRoot = Path.Combine(tempRoot, "imperator");
+			var outputModPath = Path.Combine(tempRoot, "outputMod");
+			var shippedCoaFolder = Path.Combine(tempRoot, "blankMod", "output", "common", "coat_of_arms", "coat_of_arms");
+			CreateEmblemDirectories(modRoot);
+			CreateEmblemDirectories(outputModPath);
+			Directory.CreateDirectory(shippedCoaFolder);
+
+			CreateSolidPng(Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", "generated_ref.dds"), new MagickColor(0, 20, 30));
+			CreateSolidPng(Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", "shipped_ref.dds"), new MagickColor(0, 20, 30));
+			CreateSolidPng(Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", "nobody_refs.dds"), new MagickColor(0, 20, 30));
+			await File.WriteAllTextAsync(
+				Path.Combine(shippedCoaFolder, "attributed_arms.txt"),
+				"""d_shipped = { colored_emblem = { texture = "shipped_ref.dds" } }""",
+				TestContext.Current.CancellationToken
+			);
+
+			var coaDefinitions = new List<string> { """d_generated = { colored_emblem = { texture = "generated_ref.dds" } }""" };
+			coaDefinitions.AddRange(CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(shippedCoaFolder));
+			var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(coaDefinitions);
+
+			await CoatOfArmsEmblemsOutputter.CopyEmblems(outputModPath, new ModFilesystem(modRoot, Array.Empty<Mod>()), referenced);
+
+			var coloredEmblemsOutputPath = Path.Combine(outputModPath, "gfx", "coat_of_arms", "colored_emblems");
+			Assert.True(File.Exists(Path.Combine(coloredEmblemsOutputPath, "generated_ref.dds")));
+			Assert.True(File.Exists(Path.Combine(coloredEmblemsOutputPath, "shipped_ref.dds")));
+			Assert.False(File.Exists(Path.Combine(coloredEmblemsOutputPath, "nobody_refs.dds")));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	/// <summary>
+	/// The referenced set has to cover both the generated CoAs and the CoAs shipped with the mod,
+	/// otherwise emblems used only by the shipped ones are dropped from the output.
+	/// </summary>
+	[Fact]
+	public void CollectReferencedEmblemFileNamesIncludesGeneratedAndShippedCoas() {
+		var tempRoot = CreateTempDir();
+		try {
+			var shippedCoaFolder = Path.Combine(tempRoot, "blankMod", "output", "common", "coat_of_arms", "coat_of_arms");
+			Directory.CreateDirectory(shippedCoaFolder);
+			File.WriteAllText(
+				Path.Combine(shippedCoaFolder, "99_attributed_arms.txt"),
+				"""d_shipped = { colored_emblem = { texture = "ce_shipped.dds" } }"""
+			);
+
+			var dynasties = new DynastyCollection();
+			dynasties.Add(new Dynasty("dynn_generated", new BufferedReader("name = Generated")) {
+				CoA = new StringOfItem("""{ colored_emblem = { texture = "ce_generated.dds" } }""")
+			});
+
+			var definitions = CoatOfArmsEmblemsOutputter.ReadCoaDefinitionFiles(shippedCoaFolder);
+			Assert.Single(definitions);
+			Assert.Equal(new[] { "ce_shipped.dds" }, CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames(definitions));
+
+			var referenced = WorldOutputter.CollectReferencedEmblemFileNames(
+				new Title.LandedTitles(),
+				dynasties,
+				new CoaMapper(),
+				shippedCoaFolder
+			);
+
+			Assert.Equal(new[] { "ce_generated.dds", "ce_shipped.dds" }, System.Linq.Enumerable.OrderBy(referenced, name => name));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	[Fact]
+	public async Task CopyEmblemsConvertsOnlyReferencedEmblemsWhenGivenASet() {
+		var tempRoot = CreateTempDir();
+		try {
+			var modRoot = Path.Combine(tempRoot, "imperator");
+			var outputModPath = Path.Combine(tempRoot, "outputMod");
+			CreateEmblemDirectories(modRoot);
+			CreateEmblemDirectories(outputModPath);
+
+			var referencedColored = Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", "referenced.dds");
+			var unreferencedColored = Path.Combine(modRoot, "gfx", "coat_of_arms", "colored_emblems", "unreferenced.dds");
+			var referencedTextured = Path.Combine(modRoot, "gfx", "coat_of_arms", "textured_emblems", "referenced.dds");
+			var unreferencedTextured = Path.Combine(modRoot, "gfx", "coat_of_arms", "textured_emblems", "unreferenced.dds");
+			CreateSolidPng(referencedColored, new MagickColor(0, 20, 30));
+			CreateSolidPng(unreferencedColored, new MagickColor(0, 20, 30));
+			CreateSolidPng(referencedTextured, new MagickColor(40, 50, 60));
+			CreateSolidPng(unreferencedTextured, new MagickColor(40, 50, 60));
+
+			var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+				"""
+				d_test = {
+					pattern = "pattern_test.dds"
+					colored_emblem = { texture = "referenced.dds" color1 = "red" }
+					textured_emblem = { texture = "referenced.dds" color1 = "red" }
+				}
+				"""
+			]);
+
+			await CoatOfArmsEmblemsOutputter.CopyEmblems(outputModPath, new ModFilesystem(modRoot, Array.Empty<Mod>()), referenced);
+
+			Assert.True(File.Exists(Path.Combine(outputModPath, "gfx", "coat_of_arms", "colored_emblems", "referenced.dds")));
+			Assert.True(File.Exists(Path.Combine(outputModPath, "gfx", "coat_of_arms", "textured_emblems", "referenced.dds")));
+			Assert.False(File.Exists(Path.Combine(outputModPath, "gfx", "coat_of_arms", "colored_emblems", "unreferenced.dds")));
+			Assert.False(File.Exists(Path.Combine(outputModPath, "gfx", "coat_of_arms", "textured_emblems", "unreferenced.dds")));
+		} finally {
+			TryDeleteDir(tempRoot);
+		}
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesCollectsTexturesOfEmblemBlocks() {
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""
+			d_test = {
+				pattern = "pattern_horizontal_split_01.dds"
+				color1 = "blue"
+				colored_emblem = {
+					texture = "ce_ship.dds"
+					color1 = "yellow"
+					instance = { position = { 0.5 0.60 } scale = { 0.75 0.75 } }
+				}
+				colored_emblem = { texture = "ce_palm.tga" color1 = "white" }
+				textured_emblem = { texture = "te_wall.dds" color1 = "grey" }
+			}
+			"""
+		]);
+
+		Assert.Equal(new[] { "ce_palm.tga", "ce_ship.dds", "te_wall.dds" }, System.Linq.Enumerable.OrderBy(referenced, name => name));
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesIgnoresPatternsAndNestedInstanceBlocks() {
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""
+			d_test = {
+				pattern = "pattern_test.dds"
+				colored_emblem = {
+					instance = { position = { 0.5 0.5 } }
+					texture = "ce_only.dds"
+				}
+			}
+			"""
+		]);
+
+		Assert.Equal(new[] { "ce_only.dds" }, referenced);
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesReturnsEmptyForCoaWithoutEmblems() {
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""d_test = { pattern = "pattern_test.dds" color1 = "red" }""",
+			""
+		]);
+
+		Assert.Empty(referenced);
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesHandlesUnquotedTextureValues() {
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"d_test = { colored_emblem = { texture = ce_unquoted.dds } }"
+		]);
+
+		Assert.Equal(new[] { "ce_unquoted.dds" }, referenced);
+	}
+
+	[Fact]
+	public void GetReferencedEmblemFileNamesComparesNamesCaseInsensitively() {
+		var referenced = CoatOfArmsEmblemsOutputter.GetReferencedEmblemFileNames([
+			"""d_test = { colored_emblem = { texture = "CE_Mixed.DDS" } }"""
+		]);
+
+		Assert.Contains("ce_mixed.dds", (IEnumerable<string>)referenced);
 	}
 
 	[Fact]

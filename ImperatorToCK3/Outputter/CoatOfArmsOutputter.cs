@@ -47,6 +47,32 @@ public static class CoatOfArmsOutputter {
 		Logger.IncrementProgress();
 	}
 
+	/// <summary>
+	/// Returns the CoA definitions that <see cref="OutputCoas"/> writes to the output mod.
+	/// Used to find out which emblem files the output actually references.
+	/// </summary>
+	internal static List<string> GetOutputCoaDefinitions(Title.LandedTitles titles, DynastyCollection dynasties, CoaMapper ck3CoaMapper) {
+		var coaDefinitions = new List<string>();
+		foreach (var title in titles) {
+			var coa = title.CoA;
+			if (coa is null) {
+				continue;
+			}
+			// A CoA identical to the one in CoaMapper is already in the CK3 mod filesystem.
+			if (ck3CoaMapper.GetCoaForFlagName(title.Id, warnIfMissing: false) == coa) {
+				continue;
+			}
+
+			coaDefinitions.Add(coa);
+		}
+
+		foreach (var dynasty in dynasties.AsValueEnumerable().Where(d => d.CoA is not null)) {
+			coaDefinitions.Add(dynasty.CoA!.ToString());
+		}
+
+		return coaDefinitions;
+	}
+
 	public static void CopyCoaPatterns(ModFilesystem irModFS, string outputPath) {
 		Logger.Info("Copying coats of arms patterns...");
 		const string relativePatternsPath = "gfx/coat_of_arms/patterns";
