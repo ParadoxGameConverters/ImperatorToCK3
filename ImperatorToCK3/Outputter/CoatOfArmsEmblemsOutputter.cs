@@ -125,16 +125,19 @@ internal static class CoatOfArmsEmblemsOutputter {
 	private static int FindMatchingBrace(string text, int openBraceIndex) {
 		var depth = 0;
 		for (var i = openBraceIndex; i < text.Length; ++i) {
-			switch (text[i]) {
-				case '{':
-					++depth;
-					break;
-				case '}':
-					--depth;
-					if (depth == 0) {
-						return i;
-					}
-					break;
+			var character = text[i];
+			if (character == '{') {
+				++depth;
+				continue;
+			}
+
+			if (character != '}') {
+				continue;
+			}
+
+			--depth;
+			if (depth == 0) {
+				return i;
 			}
 		}
 

@@ -183,6 +183,7 @@ public class CoatOfArmsEmblemsOutputterTests {
 				shippedCoaFolder
 			);
 
+			Assert.NotNull(referenced);
 			Assert.Equal(new[] { "ce_generated.dds", "ce_shipped.dds" }, System.Linq.Enumerable.OrderBy(referenced, name => name));
 		} finally {
 			TryDeleteDir(tempRoot);
@@ -334,7 +335,9 @@ public class CoatOfArmsEmblemsOutputterTests {
 			"""d_test = { colored_emblem = { texture = "CE_Mixed.DDS" } }"""
 		]);
 
-		Assert.Contains("ce_mixed.dds", (IEnumerable<string>)referenced);
+		// The set keeps the casing from the definition; it is the lookup that has to be case-insensitive,
+		// because a CoA may ask for "CE_Mixed.DDS" while the emblem file is named ce_mixed.dds.
+		Assert.True(referenced.Contains("ce_mixed.dds"), "Emblem names should be compared case-insensitively.");
 	}
 
 	[Fact]
