@@ -48,7 +48,7 @@ public class MapDataTests {
 		const string ck3Root = "TestFiles/MapData/CK3_all_prov_defs/game";
 		var ck3ModFS = new ModFilesystem(ck3Root, []);
 		_ = new MapData(ck3ModFS);
-		Assert.Contains("Province not found for color Rgb24(30, 30, 30)", output.ToString());
+		Assert.Contains("Province not found for color (30, 30, 30)", output.ToString());
 	}
 
 	[Theory]

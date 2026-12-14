@@ -1,36 +1,15 @@
 ﻿using commonItems;
 using commonItems.Mods;
 using Microsoft.VisualBasic.FileIO;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 
 namespace ImperatorToCK3.CommonUtils.Map;
 
 internal sealed class MapData {
-	[StructLayout(LayoutKind.Auto)]
-	private readonly struct Point(int x, int y) : IEquatable<Point> {
-		public int X { get; } = x;
-		public int Y { get; } = y;
-
-		public readonly bool Equals(Point other) {
-			return X == other.X && Y == other.Y;
-		}
-
-		public override readonly bool Equals(object? obj) {
-			return obj is Point point && Equals(point);
-		}
-
-		public override readonly int GetHashCode() {
-			return HashCode.Combine(X, Y);
-		}
-	}
-
 	private Dictionary<ulong, HashSet<ulong>> NeighborsDict { get; } = [];
 	private readonly Dictionary<ulong, ProvincePosition> provincePositions = [];
 	public IReadOnlyDictionary<ulong, ProvincePosition> ProvincePositions => provincePositions;
@@ -60,12 +39,13 @@ internal sealed class MapData {
 		Logger.Info("Loading province adjacencies...");
 		LoadAdjacencies(adjacenciesFilename, modFS);
 
-		DetermineMapEdgeProvinces(modFS);
+		// Decode the bitmap once and reuse it for edge detection and neighbor detection.
+		var provincesMapPath = GetProvincesMapPath(modFS);
+		ProvinceMapBitmap? provincesMap = provincesMapPath is null ? null : ProvinceMapBitmap.Load(provincesMapPath);
+		DetermineMapEdgeProvinces(provincesMap);
 
 		Logger.Info("Determining province neighbors...");
-		var provincesMapPath = GetProvincesMapPath(modFS);
-		if (provincesMapPath is not null) {
-			using Image<Rgb24> provincesMap = Image.Load<Rgb24>(provincesMapPath);
+		if (provincesMap is not null) {
 			DetermineNeighbors(provincesMap, ProvinceDefinitions);
 		}
 
@@ -320,7 +300,7 @@ internal sealed class MapData {
 		fileParser.ParseGameFile(provincePositionsPath, modFS);
 	}
 
-	private void DetermineNeighbors(Image<Rgb24> provincesMap, ProvinceDefinitions provinceDefinitions) {
+	private void DetermineNeighbors(ProvinceMapBitmap provincesMap, ProvinceDefinitions provinceDefinitions) {
 		foreach (var (provinceId, neighbors) in BuildNeighborsDict(provincesMap, provinceDefinitions.ColorToProvinceDict)) {
 			NeighborsDict[provinceId] = neighbors;
 		}
@@ -354,43 +334,42 @@ internal sealed class MapData {
 		}
 	}
 
-	private static Rgb24 GetPixelColor(Point position, Image<Rgb24> provincesMap) {
-		return provincesMap[position.X, position.Y];
-	}
-
 	// Determines province neighbors from the provinces bitmap.
 	// Iterates row spans instead of pixel indexers and handles each adjacency pair once
 	// (adding it in both directions), which produces the same symmetric neighbor dictionary
 	// as the previous 4-direction implementation.
 	internal static Dictionary<ulong, HashSet<ulong>> BuildNeighborsDict(
-		Image<Rgb24> provincesMap,
-		IReadOnlyDictionary<Rgb24, ulong> colorToProvinceDict
+		ProvinceMapBitmap provincesMap,
+		IReadOnlyDictionary<ProvinceColor, ulong> colorToProvinceDict
 	) {
 		var neighborsDict = new Dictionary<ulong, HashSet<ulong>>();
-		provincesMap.ProcessPixelRows(pixelAccessor => {
-			var width = pixelAccessor.Width;
-			Span<Rgb24> previousRow = default;
-			for (var y = 0; y < pixelAccessor.Height; ++y) {
-				var row = pixelAccessor.GetRowSpan(y);
-				for (var x = 0; x < width; ++x) {
-					var centerColor = row[x];
-					if (x + 1 < width) {
-						AddNeighborPair(centerColor, row[x + 1], colorToProvinceDict, neighborsDict);
-					}
-					if (previousRow.Length > 0) {
-						AddNeighborPair(centerColor, previousRow[x], colorToProvinceDict, neighborsDict);
-					}
+		var width = provincesMap.Width;
+		ReadOnlySpan<byte> previousRow = default;
+		for (var y = 0; y < provincesMap.Height; ++y) {
+			var row = provincesMap.GetRow(y);
+			for (var x = 0; x < width; ++x) {
+				var centerColor = GetRowColor(row, x);
+				if (x + 1 < width) {
+					AddNeighborPair(centerColor, GetRowColor(row, x + 1), colorToProvinceDict, neighborsDict);
 				}
-				previousRow = row;
+				if (previousRow.Length > 0) {
+					AddNeighborPair(centerColor, GetRowColor(previousRow, x), colorToProvinceDict, neighborsDict);
+				}
 			}
-		});
+			previousRow = row;
+		}
 		return neighborsDict;
 	}
 
+	private static ProvinceColor GetRowColor(ReadOnlySpan<byte> row, int x) {
+		var offset = x * ProvinceMapBitmap.BytesPerPixel;
+		return new ProvinceColor(row[offset], row[offset + 1], row[offset + 2]);
+	}
+
 	private static void AddNeighborPair(
-		Rgb24 centerColor,
-		Rgb24 otherColor,
-		IReadOnlyDictionary<Rgb24, ulong> colorToProvinceDict,
+		ProvinceColor centerColor,
+		ProvinceColor otherColor,
+		IReadOnlyDictionary<ProvinceColor, ulong> colorToProvinceDict,
 		Dictionary<ulong, HashSet<ulong>> neighborsDict
 	) {
 		if (centerColor.Equals(otherColor)) {
@@ -568,21 +547,19 @@ internal sealed class MapData {
 		adjacencies.Add(province1);
 	}
 
-	private void DetermineMapEdgeProvinces(ModFilesystem modFS) {
+	private void DetermineMapEdgeProvinces(ProvinceMapBitmap? provincesMap) {
 		Logger.Debug("Determining map edge provinces...");
 
-		var mapPath = GetProvincesMapPath(modFS);
-		if (mapPath is null) {
+		if (provincesMap is null) {
 			return;
 		}
 
-		using var mapPng = Image.Load<Rgb24>(mapPath);
-		var height = mapPng.Height;
-		var width = mapPng.Width;
+		var height = provincesMap.Height;
+		var width = provincesMap.Width;
 
 		for (var y = 0; y < height; ++y) {
 			// Get left edge color.
-			var color = GetPixelColor(new Point(0, y), mapPng);
+			var color = provincesMap.GetColor(0, y);
 			if (ProvinceDefinitions.ColorToProvinceDict.TryGetValue(color, out var provinceId)) {
 				mapEdgeProvinces.Add(provinceId);
 			} else {
@@ -590,7 +567,7 @@ internal sealed class MapData {
 			}
 
 			// Get right edge color.
-			color = GetPixelColor(new Point(width - 1, y), mapPng);
+			color = provincesMap.GetColor(width - 1, y);
 			if (ProvinceDefinitions.ColorToProvinceDict.TryGetValue(color, out provinceId)) {
 				mapEdgeProvinces.Add(provinceId);
 			} else {
@@ -600,7 +577,7 @@ internal sealed class MapData {
 
 		for (var x = 0; x < width; ++x) {
 			// Get top edge color.
-			var color = GetPixelColor(new Point(x, 0), mapPng);
+			var color = provincesMap.GetColor(x, 0);
 			if (ProvinceDefinitions.ColorToProvinceDict.TryGetValue(color, out var provinceId)) {
 				mapEdgeProvinces.Add(provinceId);
 			} else {
@@ -608,7 +585,7 @@ internal sealed class MapData {
 			}
 
 			// Get bottom edge color.
-			color = GetPixelColor(new Point(x, height - 1), mapPng);
+			color = provincesMap.GetColor(x, height - 1);
 			if (ProvinceDefinitions.ColorToProvinceDict.TryGetValue(color, out provinceId)) {
 				mapEdgeProvinces.Add(provinceId);
 			} else {
