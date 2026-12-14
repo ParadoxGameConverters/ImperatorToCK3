@@ -366,7 +366,7 @@ internal partial class World {
 		using var reader = new StreamReader(saveStream);
 		string content = reader.ReadToEnd();
 
-		// Remove everything prior to the first line contatining "Coat of arms:"
+		// Remove everything prior to the first line containing "Coat of arms:"
 		int startIndex = content.IndexOf("Coat of arms:", StringComparison.Ordinal);
 		if (startIndex == -1) {
 			Logger.Warn("No CoAs found in game log.");

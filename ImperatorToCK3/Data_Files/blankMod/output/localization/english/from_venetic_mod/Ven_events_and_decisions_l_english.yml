@@ -8,7 +8,7 @@
  select_personal_deity_venetic_decision.select_tumusiates: "Trumusiates, powerful and glorious!"
  select_personal_deity_venetic_decision.select_bouleno: "Bouleno, the sly and cunning Warrior!"
  select_personal_deity_venetic_decision.select_vetusa: "Vetusa, keeper of nature and master of the lands!"
- select_personal_deity_venetic_decision_confirm: "My choise is most wise"
+ select_personal_deity_venetic_decision_confirm: "My choice is most wise"
 
  written_offering_decision: "Make a Written Offering"
  written_offering_decision_tooltip: "Inscribing a Prayer"

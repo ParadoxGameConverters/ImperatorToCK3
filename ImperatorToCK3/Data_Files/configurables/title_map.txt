@@ -188,7 +188,7 @@ link = { ir = ITL ck3 = e_italy rank = e }
 link = { ir = ITL ck3 = k_italy rank = k } # Decision in Terra-Indomita
 link = { ir = ITL ck3 = k_italy rank = d }
 link = { ir = SLA ck3 = e_slavia rank = e }
-link = { ir = SLA ck3 = e_slavia rank = k } # Decision in Terra-Indomita, requires owning a lot of land in the region, think it should be rewardes with mapping to e_slavia regardless of rank
+link = { ir = SLA ck3 = e_slavia rank = k } # Decision in Terra-Indomita, requires owning a lot of land in the region, think it should be rewarded with mapping to e_slavia regardless of rank
 link = { ir = SLA ck3 = e_slavia rank = d }
 #link = { ir = HY7 ck3 = k_sapmi rank = k } # Tag added in Terra-Indomita. This tag is the only Sapmi culture tag in Terra-Indomita. Not sure if this is great mapping, but figured I'd include it as a recommendation
 

@@ -160,11 +160,11 @@ public class ImperatorRegionMapperTests {
 		var theMapper = new ImperatorRegionMapper(areas, irMapData);
 		theMapper.LoadRegions(imperatorModFS, colorFactory);
 
-		Assert.False(theMapper.RegionNameIsValid("vanilla_area")); // present only in vanilla file which is overriden by mod
+		Assert.False(theMapper.RegionNameIsValid("vanilla_area")); // present only in vanilla file which is overridden by mod
 		Assert.True(theMapper.RegionNameIsValid("common_area"));
 		Assert.True(theMapper.RegionNameIsValid("mod_area"));
 
-		Assert.False(theMapper.RegionNameIsValid("vanilla_region")); // present only in vanilla file which is overriden by mod
+		Assert.False(theMapper.RegionNameIsValid("vanilla_region")); // present only in vanilla file which is overridden by mod
 		Assert.True(theMapper.RegionNameIsValid("common_region"));
 		Assert.True(theMapper.RegionNameIsValid("mod_region"));
 	}

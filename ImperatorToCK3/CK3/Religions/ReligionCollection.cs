@@ -738,7 +738,7 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 
 				var holySiteBarony = GetHolySiteBarony(holySite);
 				if (holySiteBarony is not null && dynamicHolySiteBaronies.Contains(holySiteBarony)) {
-					// One of dynamic holy site baronies is same as an exising holy site's barony.
+					// One of dynamic holy site baronies is same as an existing holy site's barony.
 					// We need to avoid faith having two holy sites in one barony.
 
 					if (replaceableSiteIds.Contains(holySiteId)) {

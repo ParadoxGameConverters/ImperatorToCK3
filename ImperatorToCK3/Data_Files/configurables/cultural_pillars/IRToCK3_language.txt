@@ -3460,7 +3460,7 @@ language_yi = {
 ###############
 ## TFE FIXES ##
 ###############
-# The following language definitions are mainly just to supress errors when converting to 1.19.0.6 TFE, since they removed a lot of the CCU parameters. These should probably be removed once they are properly added back in TFE.
+# The following language definitions are mainly just to suppress errors when converting to 1.19.0.6 TFE, since they removed a lot of the CCU parameters. These should probably be removed once they are properly added back in TFE.
 ## Since most of these languages will likely exist in other mods/base game, these are just copying 1.17 TFE's definition, will keep all parameters/ai_will_do/etc. exactly the same, and just make sure that it's replaced in every mod except TFE.
 language_anglic = {
     REPLACED_BY = {
@@ -6197,7 +6197,7 @@ language_ancient_greek = { # Copied from TFE's Greek, since that's what they use
 	color = greek
 }
 
-# The following are newer languages, or didn't have existing CCU parameters setup in TFE, so need to be setup here to supress errors
+# The following are newer languages, or didn't have existing CCU parameters setup in TFE, so need to be setup here to suppress errors
 ## Some of these have language_group_fallback/language_family_fallback, which are just being used as fallbacks for error suppression. Neither TFE nor the converter have cultures that use those languages, so there's no need to add a lot of new groups/families if nothing is using them.
 language_asli = {
     REPLACED_BY = {

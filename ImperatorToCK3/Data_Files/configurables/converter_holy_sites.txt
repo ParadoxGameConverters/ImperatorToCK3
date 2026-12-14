@@ -626,7 +626,7 @@ komana = { #ma
 		men_at_arms_maintenance = -0.1
 	}
 }
-ibora = { #nane, apparently khaldic? oops
+ibora = { #name, apparently khaldic? oops
 	county = c_zela
 	faith_character_modifier = {
 		attacker_advantage = 5
@@ -1126,7 +1126,7 @@ kordofan = {
 	}
 }
 ayn_farrah = {
-	county = c_ayn_farah #aprox location of Ido Ha - real location is a CK3 wasteland
+	county = c_ayn_farah #approx location of Ido Ha - real location is a CK3 wasteland
 
 	faith_character_modifier = {
 		raid_speed = 0.2

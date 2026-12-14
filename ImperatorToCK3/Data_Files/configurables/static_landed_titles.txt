@@ -135,7 +135,7 @@ e_gaul = {
 	k_aquitane_gaul = {
 		color = hsv { 0.77 0.64 0.48 }
 
-		capital = c_bordeaux # Bordaeux
+		capital = c_bordeaux # Bordeaux
 
 		d_gascogne = {}
 		d_aquitaine = {}
