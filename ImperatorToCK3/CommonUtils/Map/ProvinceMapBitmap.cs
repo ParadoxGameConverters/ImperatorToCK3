@@ -92,7 +92,7 @@ internal sealed class ProvinceMapBitmap {
 
 		var sourceXOffsets = new int[cropWidth];
 		for (var x = 0; x < cropWidth; ++x) {
-			var sourceX = (int)(((2L * x + 1) * Width) / (2L * scaledWidth));
+			var sourceX = (int)((((2L * x) + 1) * Width) / (2L * scaledWidth));
 			if (sourceX >= Width) {
 				sourceX = Width - 1;
 			}
@@ -101,7 +101,7 @@ internal sealed class ProvinceMapBitmap {
 
 		var destRowOffset = 0;
 		for (var y = 0; y < cropHeight; ++y) {
-			var sourceY = (int)(((2L * y + 1) * Height) / (2L * scaledHeight));
+			var sourceY = (int)((((2L * y) + 1) * Height) / (2L * scaledHeight));
 			if (sourceY >= Height) {
 				sourceY = Height - 1;
 			}
