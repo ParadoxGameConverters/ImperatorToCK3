@@ -5,10 +5,6 @@ using ImperatorToCK3.CK3.Characters;
 using ImperatorToCK3.CK3.Titles;
 using ImperatorToCK3.CommonUtils;
 using ImperatorToCK3.CommonUtils.Map;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
@@ -16,13 +12,15 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using Color = SixLabors.ImageSharp.Color;
 
 namespace ImperatorToCK3.Outputter;
 
 internal static class BookmarkOutputter {
 	private const int ScreenWidth = 1920;
 	private const int ScreenHeight = 1080;
+	// The map is scaled so that it is taller than the bookmark screen, then cropped to 1920x1080.
+	private const int ScaledMapWidth = 2160;
+	private const double HighlightOpacity = 0.5;
 	private const int PositionMargin = 150;
 	private const double MapToScreenScale = (double)1080 / 4096;
 	private const double MinCharacterSpacing = 400;
@@ -269,36 +267,23 @@ internal static class BookmarkOutputter {
 			throw new FileNotFoundException("flatmap.dds not found!");
 		}
 
-		SixLabors.ImageSharp.Configuration.Default.ImageFormatsManager.SetEncoder(PngFormat.Instance, new PngEncoder {
-			TransparentColorMode = SixLabors.ImageSharp.Formats.TransparentColorMode.Clear,
-			ColorType = PngColorType.RgbWithAlpha
-		});
-		using var provincesImage = await Image.LoadAsync(provincesMapPath);
-		provincesImage.Mutate(x =>
-			x.Resize(2160, 1080, KnownResamplers.NearestNeighbor)
-				.Crop(1920, 1080)
-				.BackgroundColor(Color.Transparent)
-		);
+		using var bookmarkMapImage = new MagickImage(flatmapPath);
+		bookmarkMapImage.Scale(ScaledMapWidth, ScreenHeight);
+		bookmarkMapImage.Crop(ScreenWidth, ScreenHeight);
+		bookmarkMapImage.ResetPage();
 
-		using (var flatmapMagickImage = new MagickImage(flatmapPath)) {
-			flatmapMagickImage.Scale(2160, 1080);
-			flatmapMagickImage.Crop(1920, 1080);
-			// BMP is lossless and far cheaper to encode and decode than PNG, which matters because
-			// these are full-screen images.
-			byte[] flatmapBmpBytes = flatmapMagickImage.ToByteArray(MagickFormat.Bmp);
-			await using var flatmapStream = new MemoryStream(flatmapBmpBytes);
-			using var bookmarkMapImage = await Image.LoadAsync(flatmapStream);
+		var mapData = ck3World.MapData;
+		var provDefs = mapData.ProvinceDefinitions;
+		var sourceProvincesMap = mapData.ProvincesMap ?? ProvinceMapBitmap.Load(provincesMapPath);
+		var scaledProvincesMap = sourceProvincesMap.SampleNearest(ScaledMapWidth, ScreenHeight, ScreenWidth, ScreenHeight);
+		var highlightBuffer = new byte[ScreenWidth * ScreenHeight * 4];
 
-			var mapData = ck3World.MapData;
-			var provDefs = mapData.ProvinceDefinitions;
-
-			foreach (var playerTitle in playerTitles) {
-				await DrawPlayerTitleOnMap(config, ck3World.Characters, playerTitle, mapData, provincesImage, provDefs, bookmarkMapImage);
-			}
-
-			var outputPath = Path.Combine("output", config.OutputModName, "gfx/interface/bookmarks/bm_converted.dds");
-			await WriteImageAsDds(bookmarkMapImage, outputPath, opaque: true);
+		foreach (var playerTitle in playerTitles) {
+			await DrawPlayerTitleOnMap(config, ck3World.Characters, playerTitle, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
 		}
+
+		var outputPath = Path.Combine("output", config.OutputModName, "gfx/interface/bookmarks/bm_converted.dds");
+		await WriteImageAsDds(bookmarkMapImage, outputPath, opaque: true);
 	}
 
 	internal static async Task DrawPlayerTitleOnMap(
@@ -306,12 +291,13 @@ internal static class BookmarkOutputter {
 		CharacterCollection characters,
 		Title playerTitle,
 		MapData mapData,
-		Image provincesImage,
+		ProvinceMapBitmap provincesMap,
 		ProvinceDefinitions provDefs,
-		Image bookmarkMapImage
+		MagickImage bookmarkMapImage,
+		byte[]? highlightBuffer = null
 	) {
 		var colorOnMap = playerTitle.Color1 ?? new commonItems.Colors.Color(0, 0, 0);
-		var rgba32ColorOnMap = new Rgba32((byte)colorOnMap.R, (byte)colorOnMap.G, (byte)colorOnMap.B);
+		var realmColor = new ProvinceColor((byte)colorOnMap.R, (byte)colorOnMap.G, (byte)colorOnMap.B);
 		HashSet<ulong> heldProvinces = playerTitle.GetProvincesInCountry(config.CK3BookmarkDate);
 		
 		// Determine which impassables should be colored by the country.
@@ -319,16 +305,14 @@ internal static class BookmarkOutputter {
 		int diff = provincesToColor.Count - heldProvinces.Count;
 		Logger.Debug($"Coloring {diff} impassable provinces with color of {playerTitle}...");
 
-		using var realmHighlightImage = provincesImage.CloneAs<Rgba32>();
-		var provinceColorSet = new HashSet<Rgba32>(provincesToColor.Count);
+		var provinceColorSet = new HashSet<ProvinceColor>(provincesToColor.Count);
 		foreach (var provinceId in provincesToColor) {
-			if (!provDefs.ProvinceToColorDict.TryGetValue(provinceId, out Rgb24 provinceColor)) {
+			if (!provDefs.ProvinceToColorDict.TryGetValue(provinceId, out ProvinceColor provinceColor)) {
 				continue;
 			}
-			var rgbaProvinceColor = provinceColor.ToRgba32();
-			provinceColorSet.Add(rgbaProvinceColor);
+			provinceColorSet.Add(provinceColor);
 		}
-		ApplyRealmColorMaskInSinglePass(realmHighlightImage, provinceColorSet, rgba32ColorOnMap);
+		using var realmHighlightImage = BuildRealmHighlight(provincesMap, provinceColorSet, realmColor, highlightBuffer);
 
 		// Create realm highlight file.
 		var holder = characters[playerTitle.GetHolderId(config.CK3BookmarkDate)];
@@ -341,19 +325,49 @@ internal static class BookmarkOutputter {
 
 		// Add the image on top of blank map image.
 		// Make the realm on map semi-transparent.
-		bookmarkMapImage.Mutate(x => x.DrawImage(realmHighlightImage, 0.5f));
+		realmHighlightImage.Evaluate(Channels.Alpha, EvaluateOperator.Multiply, HighlightOpacity);
+		bookmarkMapImage.Composite(realmHighlightImage, CompositeOperator.Over);
 	}
 
-	internal static void ApplyRealmColorMaskInSinglePass(Image<Rgba32> image, HashSet<Rgba32> provinceColorSet, Rgba32 realmColor) {
-		Rgba32 transparent = Color.Transparent.ToPixel<Rgba32>();
-		image.ProcessPixelRows(accessor => {
-			for (int y = 0; y < image.Height; ++y) {
-				var row = accessor.GetRowSpan(y);
-				for (int x = 0; x < row.Length; ++x) {
-					row[x] = provinceColorSet.Contains(row[x]) ? realmColor : transparent;
-				}
+	internal static MagickImage BuildRealmHighlight(
+		ProvinceMapBitmap provincesMap,
+		HashSet<ProvinceColor> provinceColorSet,
+		ProvinceColor realmColor,
+		byte[]? rgbaBuffer = null
+	) {
+		var width = provincesMap.Width;
+		var height = provincesMap.Height;
+		var pixelCount = width * height;
+		var rgba = rgbaBuffer ?? new byte[pixelCount * 4];
+		if (rgba.Length != pixelCount * 4) {
+			throw new ArgumentException(
+				$"Expected a highlight buffer of {pixelCount * 4} bytes, got {rgba.Length}.",
+				nameof(rgbaBuffer)
+			);
+		}
+		if (rgbaBuffer is not null) {
+			Array.Clear(rgba);
+		}
+
+		var rgb = provincesMap.GetRgbBytes();
+		for (int pixelIndex = 0, rgbOffset = 0, rgbaOffset = 0; pixelIndex < pixelCount; ++pixelIndex, rgbOffset += ProvinceMapBitmap.BytesPerPixel, rgbaOffset += 4) {
+			var color = new ProvinceColor(rgb[rgbOffset], rgb[rgbOffset + 1], rgb[rgbOffset + 2]);
+			if (!provinceColorSet.Contains(color)) {
+				// Transparent pixels are left at zero.
+				continue;
 			}
-		});
+			rgba[rgbaOffset] = realmColor.R;
+			rgba[rgbaOffset + 1] = realmColor.G;
+			rgba[rgbaOffset + 2] = realmColor.B;
+			rgba[rgbaOffset + 3] = byte.MaxValue;
+		}
+
+		var highlight = new MagickImage();
+		highlight.ReadPixels(
+			rgba,
+			new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.RGBA)
+		);
+		return highlight;
 	}
 
 	private static FrozenSet<ulong> GetColorableImpassablesExceptMapEdgeProvinces(MapData mapData) {
@@ -387,26 +401,18 @@ internal static class BookmarkOutputter {
 	}
 
 	/// <summary>
-	/// Writes an image as DDS. ImageSharp cannot encode DDS, so the image is handed to Magick.NET
-	/// through an in-memory intermediate. DXT5 is requested explicitly because the bookmark images
-	/// need the alpha channel (the realm highlight is drawn semi-transparent) and Magick would
-	/// otherwise pick DXT1.
+	/// Writes an image as DDS. DXT5 is requested explicitly because the bookmark images need the
+	/// alpha channel (the realm highlight is drawn semi-transparent) and Magick would otherwise
+	/// pick DXT1.
 	/// </summary>
 	/// <param name="opaque">
-	/// True when the image has no transparency. BMP is then used as the intermediate, which is much
-	/// cheaper to encode and decode than PNG. Images with transparency must use PNG, because the BMP
-	/// round-trip does not reproduce the alpha channel exactly.
+	/// True when the image has no transparency; the alpha channel is then dropped.
 	/// </param>
-	private static async Task WriteImageAsDds(Image image, string ddsPath, bool opaque) {
-		await using var intermediateStream = new MemoryStream();
+	private static async Task WriteImageAsDds(MagickImage image, string ddsPath, bool opaque) {
 		if (opaque) {
-			await image.SaveAsBmpAsync(intermediateStream);
-		} else {
-			await image.SaveAsPngAsync(intermediateStream);
+			image.Alpha(AlphaAction.Remove);
 		}
-		intermediateStream.Position = 0;
-		using var magickImage = new MagickImage(intermediateStream);
-		magickImage.Settings.SetDefine(MagickFormat.Dds, "compression", "dxt5");
-		await magickImage.WriteAsync(ddsPath);
+		image.Settings.SetDefine(MagickFormat.Dds, "compression", "dxt5");
+		await image.WriteAsync(ddsPath);
 	}
 }

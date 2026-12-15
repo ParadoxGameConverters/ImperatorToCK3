@@ -24,8 +24,6 @@ using ImperatorToCK3.Mappers.SuccessionLaw;
 using ImperatorToCK3.Mappers.TagTitle;
 using ImperatorToCK3.Outputter;
 using ImperatorToCK3.UnitTests.TestHelpers;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -74,18 +72,18 @@ public class BookmarkOutputterTests {
 	/// row6: red green red green red
 	/// row7: green red green red green
 	/// </summary>
-	private static async Task<string> CreateMapRootAsync(string tempDir) {
+	private static string CreateMapRoot(string tempDir) {
 		var mapDataDir = Path.Combine(tempDir, "map_data");
 		Directory.CreateDirectory(mapDataDir);
 
-		await File.WriteAllTextAsync(Path.Combine(mapDataDir, "default.map"),
+		File.WriteAllText(Path.Combine(mapDataDir, "default.map"),
 			$$"""
 			definitions="definition.csv"
 			provinces="provinces.png"
 			impassable_terrain={ {{EdgeImpassableId}} {{MidImpassableId}} {{RingImpassableId}} {{CenterImpassableId}} }
-			""", TestContext.Current.CancellationToken);
+			""");
 
-		await File.WriteAllTextAsync(Path.Combine(mapDataDir, "definition.csv"),
+		File.WriteAllText(Path.Combine(mapDataDir, "definition.csv"),
 			string.Join('\n',
 				"#province;red;green;blue;name;x",
 				$"{LandRedId};255;0;0;land_red;x",
@@ -94,9 +92,9 @@ public class BookmarkOutputterTests {
 				$"{MidImpassableId};11;0;0;imp_mid;x",
 				$"{RingImpassableId};20;0;0;imp_ring;x",
 				$"{CenterImpassableId};21;0;0;imp_center;x"
-			), TestContext.Current.CancellationToken);
+			));
 
-		Rgb24[,] pixels = {
+		ProvinceColor[,] pixels = {
 			{ new(255, 0, 0), new(0, 255, 0), new(255, 0, 0), new(0, 255, 0), new(255, 0, 0) },
 			{ new(10, 0, 0), new(0, 255, 0), new(11, 0, 0), new(0, 255, 0), new(10, 0, 0) },
 			{ new(0, 255, 0), new(255, 0, 0), new(0, 255, 0), new(255, 0, 0), new(0, 255, 0) },
@@ -107,20 +105,29 @@ public class BookmarkOutputterTests {
 			{ new(0, 255, 0), new(255, 0, 0), new(0, 255, 0), new(255, 0, 0), new(0, 255, 0) }
 		};
 
-		using var image = new Image<Rgb24>(5, 8);
+		var rgb = new byte[5 * 8 * 3];
 		for (var y = 0; y < 8; ++y) {
 			for (var x = 0; x < 5; ++x) {
-				image[x, y] = pixels[y, x];
+				var offset = ((y * 5) + x) * 3;
+				rgb[offset] = pixels[y, x].R;
+				rgb[offset + 1] = pixels[y, x].G;
+				rgb[offset + 2] = pixels[y, x].B;
 			}
 		}
 
 		var pngPath = Path.Combine(mapDataDir, "provinces.png");
-		await image.SaveAsPngAsync(pngPath, TestContext.Current.CancellationToken);
+		WriteRgbPng(pngPath, 5, 8, rgb);
 		return tempDir;
 	}
 
-	private static async Task<MapData> CreateMapDataAsync(string mapRoot) {
-		await CreateMapRootAsync(mapRoot);
+	private static void WriteRgbPng(string pngPath, int width, int height, byte[] rgb) {
+		using var image = new MagickImage();
+		image.ReadPixels(rgb, new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.RGB));
+		image.Write(pngPath, MagickFormat.Png);
+	}
+
+	private static MapData CreateMapData(string mapRoot) {
+		CreateMapRoot(mapRoot);
 		return new MapData(new ModFilesystem(mapRoot, Array.Empty<Mod>()));
 	}
 
@@ -128,7 +135,7 @@ public class BookmarkOutputterTests {
 	public async Task GetImpassablesColorsThoseSurroundedByHeldLand() {
 		var tempDir = CreateTempDir("impassables");
 		try {
-			var mapData = await CreateMapDataAsync(tempDir);
+			var mapData = CreateMapData(tempDir);
 
 			// Mid impassable has exactly half of its non-impassable neighbors held: not colored.
 			// Center impassable is fully surrounded by other colorable impassables: never colored.
@@ -147,7 +154,7 @@ public class BookmarkOutputterTests {
 	public async Task GetImpassablesExcludesMapEdgeProvinces() {
 		var tempDir = CreateTempDir("impassables_edge");
 		try {
-			var mapData = await CreateMapDataAsync(tempDir);
+			var mapData = CreateMapData(tempDir);
 
 			var resultEmpty = BookmarkOutputter.GetImpassableProvincesToColor(mapData, []);
 			Assert.Empty(resultEmpty);
@@ -537,12 +544,14 @@ public class BookmarkOutputterTests {
 	public async Task DrawPlayerTitleOnMapProducesHighlightImages() {
 		var tempDir = CreateTempDir("drawmap");
 		try {
-			var mapRoot = await CreateMapRootAsync(tempDir);
+			var mapRoot = CreateMapRoot(tempDir);
 			var mapData = new MapData(new ModFilesystem(mapRoot, Array.Empty<Mod>()));
 
 			var characters = new CharacterCollection();
 			var holder = new Character("char_draw", "Draw", new Date(700, 1, 1), characters);
 			characters.AddOrReplace(holder);
+			var plainHolder = new Character("char_plain", "Plain", new Date(700, 1, 1), characters);
+			characters.AddOrReplace(plainHolder);
 
 			var landedTitles = new Title.LandedTitles();
 			landedTitles.LoadTitles(new BufferedReader("""
@@ -558,7 +567,7 @@ public class BookmarkOutputterTests {
 			var cRome = landedTitles["c_rome"];
 			cRome.SetHolder(holder, ConversionDate);
 			var cPlain = landedTitles["c_plain"]; // no Color1 set: exercises the black fallback color
-			cPlain.SetHolder(holder, ConversionDate);
+			cPlain.SetHolder(plainHolder, ConversionDate);
 
 			var provDefs = new ProvinceDefinitions();
 			foreach (var (id, r, g, b) in new[] {
@@ -570,25 +579,161 @@ public class BookmarkOutputterTests {
 					(CenterImpassableId, (byte)21, (byte)0, (byte)0)
 				}) {
 				provDefs.AddOrReplace(new ProvinceDefinition(id));
-				provDefs.ProvinceToColorDict[id] = new Rgb24(r, g, b);
+				provDefs.ProvinceToColorDict[id] = new ProvinceColor(r, g, b);
 			}
 
-			using var provincesImage = Image.Load<Rgb24>(Path.Combine(mapRoot, "map_data", "provinces.png"));
-			using var bookmarkMapImage = new Image<Rgba32>(16, 16, new Rgba32(50, 60, 70));
+			// The provinces map is expected to already be scaled to the bookmark screen size.
+			// Columns 0-5 are province 1 (red), columns 6-11 are province 2 (green),
+			// and columns 12-15 hold an unknown color (blue) that no realm should color.
+			var scaledRgb = new byte[16 * 16 * 3];
+			for (var y = 0; y < 16; ++y) {
+				for (var x = 0; x < 16; ++x) {
+					var offset = ((y * 16) + x) * 3;
+					if (x < 6) {
+						scaledRgb[offset] = 255;
+					} else if (x < 12) {
+						scaledRgb[offset + 1] = 255;
+					} else {
+						scaledRgb[offset + 2] = 255;
+					}
+				}
+			}
+			var scaledProvincesMap = ProvinceMapBitmap.FromRgb(16, 16, scaledRgb);
+			// Hex is used because the MagickColor(byte, byte, byte) constructor takes 16-bit quanta in Q16 builds.
+			using var bookmarkMapImage = new MagickImage(new MagickColor("#323c46"), 16, 16); // (50, 60, 70)
 
 			var config = new Configuration { OutputModName = OutputModName, CK3BookmarkDate = ConversionDate };
 			Directory.CreateDirectory(Path.Combine("output", OutputModName, "gfx", "interface", "bookmarks"));
+			var highlightBuffer = new byte[16 * 16 * 4];
 
-			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cRome, mapData, provincesImage, provDefs, bookmarkMapImage);
-			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cPlain, mapData, provincesImage, provDefs, bookmarkMapImage);
+			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cRome, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
+			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cPlain, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
 
 			var bookmarksDir = Path.Combine("output", OutputModName, "gfx", "interface", "bookmarks");
-			Assert.True(File.Exists(Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{holder.Id}.dds")), "Realm highlight DDS file should be created.");
+			var highlightPath = Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{holder.Id}.dds");
+			Assert.True(File.Exists(highlightPath), "Realm highlight DDS file should be created.");
+			Assert.True(File.Exists(Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{plainHolder.Id}.dds")));
 			Assert.False(File.Exists(Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{holder.Id}.png")), "Intermediate PNG should be deleted after DDS conversion.");
+
+			// The highlight must be transparent outside the realm, and carry the realm color with full alpha inside it.
+			// DXT5 is lossy for RGB, so only the alpha channel is compared exactly.
+			using var highlight = new MagickImage(highlightPath);
+			Assert.Equal(16u, highlight.Width);
+			Assert.Equal(16u, highlight.Height);
+			using var highlightPixels = highlight.GetPixels();
+			var highlightRgba = highlightPixels.ToByteArray(PixelMapping.RGBA)!;
+			// Province 1 was colored in the cRome color.
+			var insideRealm = GetRgba(highlightRgba, 16, 1, 1);
+			Assert.InRange(insideRealm[0], 95, 105);
+			Assert.InRange(insideRealm[1], 145, 155);
+			Assert.InRange(insideRealm[2], 195, 205);
+			Assert.Equal(255, insideRealm[3]);
+			// Only the realm of the highlight's holder is colored: province 2 and the unknown blue color stay transparent here.
+			Assert.Equal(0, GetRgba(highlightRgba, 16, 8, 1)[3]);
+			Assert.Equal(0, GetRgba(highlightRgba, 16, 14, 1)[3]);
+
+			// cPlain's own highlight has no Color1, so it colors province 2 in black.
+			var plainHighlightPath = Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{plainHolder.Id}.dds");
+			using var plainHighlight = new MagickImage(plainHighlightPath);
+			using var plainHighlightPixels = plainHighlight.GetPixels();
+			var plainHighlightRgba = plainHighlightPixels.ToByteArray(PixelMapping.RGBA)!;
+			var blackRealm = GetRgba(plainHighlightRgba, 16, 8, 1);
+			Assert.Equal(0, blackRealm[0]);
+			Assert.Equal(0, blackRealm[1]);
+			Assert.Equal(0, blackRealm[2]);
+			Assert.Equal(255, blackRealm[3]);
+			Assert.Equal(0, GetRgba(plainHighlightRgba, 16, 1, 1)[3]);
+			Assert.Equal(0, GetRgba(plainHighlightRgba, 16, 14, 1)[3]);
+
+			// Each title overlays its realm at 50% opacity on the bookmark map.
+			using var bookmarkMapPixels = bookmarkMapImage.GetPixels();
+			var bookmarkMapRgba = bookmarkMapPixels.ToByteArray(PixelMapping.RGBA)!;
+			// cRome colored province 1 in (100, 150, 200) over a (50, 60, 70) base.
+			AssertRgbaApprox(GetRgba(bookmarkMapRgba, 16, 1, 1), [75, 105, 135, 255]);
+			// cPlain colored province 2 in black over the same base.
+			AssertRgbaApprox(GetRgba(bookmarkMapRgba, 16, 8, 1), [25, 30, 35, 255]);
+			// The uncolored blue pixels keep the flatmap color.
+			AssertRgbaApprox(GetRgba(bookmarkMapRgba, 16, 14, 1), [50, 60, 70, 255]);
 		} finally {
 			TryDeleteDir(Path.Combine("output", OutputModName));
 			TryDeleteDir(tempDir);
 		}
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_ColorsMatchingProvincesAndKeepsOthersTransparent() {
+		byte[] rgb = [
+			255, 0, 0, 0, 255, 0,
+			255, 0, 0, 0, 255, 0
+		];
+		var bitmap = ProvinceMapBitmap.FromRgb(2, 2, rgb);
+		HashSet<ProvinceColor> provinceColorSet = [new ProvinceColor(255, 0, 0)];
+
+		using var highlight = BookmarkOutputter.BuildRealmHighlight(bitmap, provinceColorSet, new ProvinceColor(10, 20, 30));
+
+		Assert.True(highlight.HasAlpha, "The highlight needs an alpha channel to be semi-transparent when composited.");
+		Assert.Equal(2u, highlight.Width);
+		Assert.Equal(2u, highlight.Height);
+		using var pixels = highlight.GetPixels();
+		var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+		Assert.Equal(new byte[] { 10, 20, 30, 255 }, GetRgba(rgba, 2, 0, 0));
+		Assert.Equal(new byte[] { 10, 20, 30, 255 }, GetRgba(rgba, 2, 0, 1));
+		Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 1, 0));
+		Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 1, 1));
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_WithoutMatchingProvincesIsFullyTransparent() {
+		var bitmap = ProvinceMapBitmap.FromRgb(1, 1, [0, 255, 0]);
+
+		using var highlight = BookmarkOutputter.BuildRealmHighlight(bitmap, [], new ProvinceColor(10, 20, 30));
+
+		using var pixels = highlight.GetPixels();
+		var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+		Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 1, 0, 0));
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_ReusesProvidedBufferWithoutLeakingPreviousPixels() {
+		byte[] rgb = [255, 0, 0, 0, 255, 0];
+		var bitmap = ProvinceMapBitmap.FromRgb(2, 1, rgb);
+		var buffer = new byte[2 * 1 * 4];
+
+		using (var firstHighlight = BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[new ProvinceColor(255, 0, 0)],
+			new ProvinceColor(10, 20, 30),
+			buffer
+		)) {
+			using var pixels = firstHighlight.GetPixels();
+			var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+			Assert.Equal(new byte[] { 10, 20, 30, 255 }, GetRgba(rgba, 2, 0, 0));
+			Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 1, 0));
+		}
+
+		using (var secondHighlight = BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[new ProvinceColor(0, 255, 0)],
+			new ProvinceColor(40, 50, 60),
+			buffer
+		)) {
+			using var pixels = secondHighlight.GetPixels();
+			var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+			Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 0, 0));
+			Assert.Equal(new byte[] { 40, 50, 60, 255 }, GetRgba(rgba, 2, 1, 0));
+		}
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_ThrowsOnMismatchedBufferSize() {
+		var bitmap = ProvinceMapBitmap.FromRgb(1, 1, [1, 2, 3]);
+
+		Assert.Throws<ArgumentException>(() => BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[],
+			new ProvinceColor(1, 2, 3),
+			new byte[3]
+		));
 	}
 
 	[Fact]
@@ -612,7 +757,7 @@ public class BookmarkOutputterTests {
 		var tempDir = CreateTempDir("bookmark_output");
 		var outputModName = OutputModName + "_full";
 		try {
-			var mapRoot = await CreateMapRootAsync(tempDir);
+			var mapRoot = CreateMapRoot(tempDir);
 			await CreateFlatmapAsync(mapRoot);
 
 			var mapData = new MapData(new ModFilesystem(mapRoot, Array.Empty<Mod>()));
@@ -674,6 +819,10 @@ public class BookmarkOutputterTests {
 			Assert.True(File.Exists(mapPathDds));
 			var mapPathPng = Path.Combine("output", outputModName, "gfx", "interface", "bookmarks", "bm_converted.png");
 			Assert.False(File.Exists(mapPathPng));
+			using (var bookmarkMap = new MagickImage(mapPathDds)) {
+				Assert.Equal(1920u, bookmarkMap.Width);
+				Assert.Equal(1080u, bookmarkMap.Height);
+			}
 
 			// Test with AEP enabled - should create dummy AEP file
 			var configAEP = new Configuration { OutputModName = outputModName, CK3BookmarkDate = ConversionDate };
@@ -741,7 +890,7 @@ public class BookmarkOutputterTests {
 		var tempDir = CreateTempDir("bookmark_missing_flatmap");
 		var outputModName = OutputModName + "_missingFlat";
 		try {
-			var mapRoot = await CreateMapRootAsync(tempDir);
+			var mapRoot = CreateMapRoot(tempDir);
 			// Do not create flatmap
 
 			var mapData = new MapData(new ModFilesystem(mapRoot, Array.Empty<Mod>()));
@@ -766,6 +915,18 @@ public class BookmarkOutputterTests {
 		}
 	}
 
+	private static byte[] GetRgba(byte[] rgba, int width, int x, int y) {
+		var offset = ((y * width) + x) * 4;
+		return [rgba[offset], rgba[offset + 1], rgba[offset + 2], rgba[offset + 3]];
+	}
+
+	private static void AssertRgbaApprox(byte[] actual, byte[] expected) {
+		Assert.Equal(expected.Length, actual.Length);
+		for (var i = 0; i < expected.Length; ++i) {
+			Assert.InRange(actual[i], expected[i] - 1, expected[i] + 1);
+		}
+	}
+
 	private static void SetWorldField(ImperatorToCK3.CK3.World world, string fieldName, object value) {
 		var type = typeof(ImperatorToCK3.CK3.World);
 		var field = type.GetField($"<{fieldName}>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -779,7 +940,8 @@ public class BookmarkOutputterTests {
 		var dir = Path.Combine(modRoot, "gfx", "map", "terrain", "flat_maps");
 		Directory.CreateDirectory(dir);
 		var flatmapPath = Path.Combine(dir, "flatmap.dds");
-		using var image = new MagickImage(new MagickColor(50, 60, 70), 5, 5);
+		// CK3 flat maps have a 2:1 aspect ratio, matching the 2160x1080 scale target.
+		using var image = new MagickImage(new MagickColor("#323c46"), 10, 5); // (50, 60, 70)
 		await Task.Run(() => image.Write(flatmapPath));
 	}
 

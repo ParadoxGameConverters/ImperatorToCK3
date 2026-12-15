@@ -1,6 +1,5 @@
 ﻿using commonItems.Mods;
 using ImperatorToCK3.CommonUtils.Map;
-using SixLabors.ImageSharp.PixelFormats;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -21,36 +20,36 @@ public class ProvinceDefinitionsTests {
 		
 		Assert.Collection(provDefs.ColorToProvinceDict,
 			pair1 => {
-				(Rgb24 key, ulong value) = pair1;
-				Assert.Equal(new Rgb24(42, 3, 128), key);
+				(ProvinceColor key, ulong value) = pair1;
+				Assert.Equal(new ProvinceColor(42, 3, 128), key);
 				Assert.Equal((ulong)1, value);
 			},
 			pair2 => {
-				(Rgb24 key, ulong value) = pair2;
-				Assert.Equal(new Rgb24(84, 6, 1), key);
+				(ProvinceColor key, ulong value) = pair2;
+				Assert.Equal(new ProvinceColor(84, 6, 1), key);
 				Assert.Equal((ulong)2, value);
 			},
 			pair3 => {
-				(Rgb24 key, ulong value) = pair3;
-				Assert.Equal(new Rgb24(126, 9, 129), key);
+				(ProvinceColor key, ulong value) = pair3;
+				Assert.Equal(new ProvinceColor(126, 9, 129), key);
 				Assert.Equal((ulong)3, value);
 			}
 		);
 		Assert.Collection(provDefs.ProvinceToColorDict,
 			pair1 => {
-				(ulong key, Rgb24 value) = pair1;
+				(ulong key, ProvinceColor value) = pair1;
 				Assert.Equal((ulong)1, key);
-				Assert.Equal(new Rgb24(42, 3, 128), value);
+				Assert.Equal(new ProvinceColor(42, 3, 128), value);
 			},
 			pair2 => {
-				(ulong key, Rgb24 value) = pair2;
+				(ulong key, ProvinceColor value) = pair2;
 				Assert.Equal((ulong)2, key);
-				Assert.Equal(new Rgb24(84, 6, 1), value);
+				Assert.Equal(new ProvinceColor(84, 6, 1), value);
 			},
 			pair3 => {
-				(ulong key, Rgb24 value) = pair3;
+				(ulong key, ProvinceColor value) = pair3;
 				Assert.Equal((ulong)3, key);
-				Assert.Equal(new Rgb24(126, 9, 129), value);
+				Assert.Equal(new ProvinceColor(126, 9, 129), value);
 			}
 		);
 	}
@@ -80,8 +79,8 @@ public class ProvinceDefinitionsTests {
 		Assert.Null(ex);
 		Assert.Equal(2, provDefs.Count);
 		// Last duplicate should overwrite
-		Assert.True(provDefs.ProvinceToColorDict.TryGetValue(1, out Rgb24 color));
-		Assert.Equal(new Rgb24(40, 50, 60), color);
+		Assert.True(provDefs.ProvinceToColorDict.TryGetValue(1, out ProvinceColor color));
+		Assert.Equal(new ProvinceColor(40, 50, 60), color);
 		try { Directory.Delete(tempRoot, recursive: true); } catch { }
 	}
 
