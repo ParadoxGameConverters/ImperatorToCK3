@@ -17,6 +17,7 @@ internal sealed class MapData {
 
 	private readonly Dictionary<ulong, HashSet<ulong>> provinceAdjacencies = [];
 	private readonly Dictionary<ulong, ulong> waterBodiesDict = []; // <province ID, water body ID>
+	internal ProvinceMapBitmap? ProvincesMap { get; private set; }
 
 	private readonly string[] nonColorableImpassableProvinceTypes = ["wasteland"];
 	private readonly string[] colorableImpassableProvinceTypes = ["impassable_mountains", "impassable_terrain"];
@@ -39,9 +40,10 @@ internal sealed class MapData {
 		Logger.Info("Loading province adjacencies...");
 		LoadAdjacencies(adjacenciesFilename, modFS);
 
-		// Decode the bitmap once and reuse it for edge detection and neighbor detection.
+		// Decode the bitmap once and reuse it for edge detection, neighbor detection and bookmark output.
 		var provincesMapPath = GetProvincesMapPath(modFS);
 		ProvinceMapBitmap? provincesMap = provincesMapPath is null ? null : ProvinceMapBitmap.Load(provincesMapPath);
+		ProvincesMap = provincesMap;
 		DetermineMapEdgeProvinces(provincesMap);
 
 		Logger.Info("Determining province neighbors...");
@@ -335,7 +337,7 @@ internal sealed class MapData {
 	}
 
 	// Determines province neighbors from the provinces bitmap.
-	// Iterates row spans instead of pixel indexers and handles each adjacency pair once
+	// Iterates row spans of packed 24-bit RGB values and handles each adjacency pair once
 	// (adding it in both directions), which produces the same symmetric neighbor dictionary
 	// as the previous 4-direction implementation.
 	internal static Dictionary<ulong, HashSet<ulong>> BuildNeighborsDict(
@@ -343,46 +345,55 @@ internal sealed class MapData {
 		IReadOnlyDictionary<ProvinceColor, ulong> colorToProvinceDict
 	) {
 		var neighborsDict = new Dictionary<ulong, HashSet<ulong>>();
+		var colorLookup = new Dictionary<uint, ulong>(colorToProvinceDict.Count);
+		foreach (var (color, provinceId) in colorToProvinceDict) {
+			colorLookup[color.Pack()] = provinceId;
+		}
+
 		var width = provincesMap.Width;
 		ReadOnlySpan<byte> previousRow = default;
 		for (var y = 0; y < provincesMap.Height; ++y) {
 			var row = provincesMap.GetRow(y);
+			var centerColor = ReadRowColor(row, 0);
 			for (var x = 0; x < width; ++x) {
-				var centerColor = GetRowColor(row, x);
+				var rightColor = centerColor;
 				if (x + 1 < width) {
-					AddNeighborPair(centerColor, GetRowColor(row, x + 1), colorToProvinceDict, neighborsDict);
+					rightColor = ReadRowColor(row, x + 1);
+					if (centerColor != rightColor) {
+						AddNeighborPair(centerColor, rightColor, colorLookup, neighborsDict);
+					}
 				}
 				if (previousRow.Length > 0) {
-					AddNeighborPair(centerColor, GetRowColor(previousRow, x), colorToProvinceDict, neighborsDict);
+					var aboveColor = ReadRowColor(previousRow, x);
+					if (centerColor != aboveColor) {
+						AddNeighborPair(centerColor, aboveColor, colorLookup, neighborsDict);
+					}
 				}
+				centerColor = rightColor;
 			}
 			previousRow = row;
 		}
 		return neighborsDict;
 	}
 
-	private static ProvinceColor GetRowColor(ReadOnlySpan<byte> row, int x) {
+	private static uint ReadRowColor(ReadOnlySpan<byte> row, int x) {
 		var offset = x * ProvinceMapBitmap.BytesPerPixel;
-		return new ProvinceColor(row[offset], row[offset + 1], row[offset + 2]);
+		return ((uint)row[offset] << 16) | ((uint)row[offset + 1] << 8) | row[offset + 2];
 	}
 
 	private static void AddNeighborPair(
-		ProvinceColor centerColor,
-		ProvinceColor otherColor,
-		IReadOnlyDictionary<ProvinceColor, ulong> colorToProvinceDict,
+		uint centerColor,
+		uint otherColor,
+		Dictionary<uint, ulong> colorLookup,
 		Dictionary<ulong, HashSet<ulong>> neighborsDict
 	) {
-		if (centerColor.Equals(otherColor)) {
+		if (!colorLookup.TryGetValue(centerColor, out ulong centerProvince)) {
+			Logger.Warn($"Province not found for color {ProvinceColor.Unpack(centerColor)}!");
 			return;
 		}
 
-		if (!colorToProvinceDict.TryGetValue(centerColor, out ulong centerProvince)) {
-			Logger.Warn($"Province not found for color {centerColor}!");
-			return;
-		}
-
-		if (!colorToProvinceDict.TryGetValue(otherColor, out ulong otherProvince)) {
-			Logger.Warn($"Province not found for color {otherColor}!");
+		if (!colorLookup.TryGetValue(otherColor, out ulong otherProvince)) {
+			Logger.Warn($"Province not found for color {ProvinceColor.Unpack(otherColor)}!");
 			return;
 		}
 

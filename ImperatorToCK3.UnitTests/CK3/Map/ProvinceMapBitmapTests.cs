@@ -107,6 +107,69 @@ public class ProvinceMapBitmapTests {
 		Assert.Same(rgb, bitmap.GetRgbBytes());
 	}
 
+	[Theory]
+	[InlineData(7, 5, 4, 3, 3, 2)]
+	[InlineData(3, 2, 5, 4, 4, 3)]
+	public void SampleNearest_MatchesMagickPointResizeAndTopLeftCrop(
+		int sourceWidth,
+		int sourceHeight,
+		int scaledWidth,
+		int scaledHeight,
+		int cropWidth,
+		int cropHeight
+	) {
+		var rgb = new byte[sourceWidth * sourceHeight * 3];
+		for (var y = 0; y < sourceHeight; ++y) {
+			for (var x = 0; x < sourceWidth; ++x) {
+				var offset = ((y * sourceWidth) + x) * 3;
+				rgb[offset] = (byte)((x * 37) + (y * 11));
+				rgb[offset + 1] = (byte)((x * 17) + (y * 53));
+				rgb[offset + 2] = (byte)((x * 71) + (y * 23));
+			}
+		}
+		var bitmap = ProvinceMapBitmap.FromRgb(sourceWidth, sourceHeight, rgb);
+
+		var sampled = bitmap.SampleNearest(scaledWidth, scaledHeight, cropWidth, cropHeight);
+
+		using var referenceImage = new MagickImage();
+		referenceImage.ReadPixels(rgb, new PixelReadSettings((uint)sourceWidth, (uint)sourceHeight, StorageType.Char, PixelMapping.RGB));
+		referenceImage.Resize(
+			new MagickGeometry((uint)scaledWidth, (uint)scaledHeight) { IgnoreAspectRatio = true },
+			FilterType.Point
+		);
+		referenceImage.Crop((uint)cropWidth, (uint)cropHeight);
+		referenceImage.ResetPage();
+		using var referencePixels = referenceImage.GetPixels();
+		var expectedRgb = referencePixels.ToByteArray(PixelMapping.RGB)!;
+
+		Assert.Equal(cropWidth, sampled.Width);
+		Assert.Equal(cropHeight, sampled.Height);
+		Assert.Equal(expectedRgb, sampled.GetRgbBytes());
+	}
+
+	[Fact]
+	public void SampleNearest_ThrowsOnInvalidArguments() {
+		var bitmap = ProvinceMapBitmap.FromRgb(2, 2, new byte[12]);
+
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(0, 1, 1, 1));
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(1, 0, 1, 1));
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(2, 2, -1, 2));
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(2, 2, 3, 2));
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(2, 2, 2, -1));
+		Assert.Throws<ArgumentOutOfRangeException>(() => bitmap.SampleNearest(2, 2, 2, 3));
+	}
+
+	[Fact]
+	public void SampleNearest_WithZeroCropDimensionReturnsEmptyBitmap() {
+		var bitmap = ProvinceMapBitmap.FromRgb(2, 2, new byte[12]);
+
+		var sampled = bitmap.SampleNearest(2, 2, 0, 2);
+
+		Assert.Equal(0, sampled.Width);
+		Assert.Equal(2, sampled.Height);
+		Assert.Empty(sampled.GetRgbBytes());
+	}
+
 	private static System.Collections.Generic.IEnumerable<ProvinceColor> EnumerateColors(ProvinceMapBitmap bitmap) {
 		for (var y = 0; y < bitmap.Height; ++y) {
 			for (var x = 0; x < bitmap.Width; ++x) {

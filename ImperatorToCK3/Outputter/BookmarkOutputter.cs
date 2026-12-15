@@ -267,16 +267,6 @@ internal static class BookmarkOutputter {
 			throw new FileNotFoundException("flatmap.dds not found!");
 		}
 
-		using var provincesImage = new MagickImage(provincesMapPath);
-		// Point is ImageMagick's nearest-neighbor filter, which keeps province colors exact.
-		provincesImage.Resize(
-			new MagickGeometry(ScaledMapWidth, ScreenHeight) { IgnoreAspectRatio = true },
-			FilterType.Point
-		);
-		provincesImage.Crop(ScreenWidth, ScreenHeight);
-		provincesImage.ResetPage();
-		var scaledProvincesMap = LoadScaledProvincesMap(provincesImage);
-
 		using var bookmarkMapImage = new MagickImage(flatmapPath);
 		bookmarkMapImage.Scale(ScaledMapWidth, ScreenHeight);
 		bookmarkMapImage.Crop(ScreenWidth, ScreenHeight);
@@ -284,22 +274,16 @@ internal static class BookmarkOutputter {
 
 		var mapData = ck3World.MapData;
 		var provDefs = mapData.ProvinceDefinitions;
+		var sourceProvincesMap = mapData.ProvincesMap ?? ProvinceMapBitmap.Load(provincesMapPath);
+		var scaledProvincesMap = sourceProvincesMap.SampleNearest(ScaledMapWidth, ScreenHeight, ScreenWidth, ScreenHeight);
+		var highlightBuffer = new byte[ScreenWidth * ScreenHeight * 4];
 
 		foreach (var playerTitle in playerTitles) {
-			await DrawPlayerTitleOnMap(config, ck3World.Characters, playerTitle, mapData, scaledProvincesMap, provDefs, bookmarkMapImage);
+			await DrawPlayerTitleOnMap(config, ck3World.Characters, playerTitle, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
 		}
 
 		var outputPath = Path.Combine("output", config.OutputModName, "gfx/interface/bookmarks/bm_converted.dds");
 		await WriteImageAsDds(bookmarkMapImage, outputPath, opaque: true);
-	}
-
-	internal static ProvinceMapBitmap LoadScaledProvincesMap(MagickImage scaledProvincesImage) {
-		var width = checked((int)scaledProvincesImage.Width);
-		var height = checked((int)scaledProvincesImage.Height);
-		using var pixels = scaledProvincesImage.GetPixels();
-		var rgb = pixels.ToByteArray(PixelMapping.RGB)
-			?? throw new InvalidOperationException("Could not read pixels from the scaled provinces map.");
-		return ProvinceMapBitmap.FromRgb(width, height, rgb);
 	}
 
 	internal static async Task DrawPlayerTitleOnMap(
@@ -309,7 +293,8 @@ internal static class BookmarkOutputter {
 		MapData mapData,
 		ProvinceMapBitmap provincesMap,
 		ProvinceDefinitions provDefs,
-		MagickImage bookmarkMapImage
+		MagickImage bookmarkMapImage,
+		byte[]? highlightBuffer = null
 	) {
 		var colorOnMap = playerTitle.Color1 ?? new commonItems.Colors.Color(0, 0, 0);
 		var realmColor = new ProvinceColor((byte)colorOnMap.R, (byte)colorOnMap.G, (byte)colorOnMap.B);
@@ -327,7 +312,7 @@ internal static class BookmarkOutputter {
 			}
 			provinceColorSet.Add(provinceColor);
 		}
-		using var realmHighlightImage = BuildRealmHighlight(provincesMap, provinceColorSet, realmColor);
+		using var realmHighlightImage = BuildRealmHighlight(provincesMap, provinceColorSet, realmColor, highlightBuffer);
 
 		// Create realm highlight file.
 		var holder = characters[playerTitle.GetHolderId(config.CK3BookmarkDate)];
@@ -340,28 +325,37 @@ internal static class BookmarkOutputter {
 
 		// Add the image on top of blank map image.
 		// Make the realm on map semi-transparent.
-		using var semiTransparentHighlight = realmHighlightImage.Clone();
-		semiTransparentHighlight.Evaluate(Channels.Alpha, EvaluateOperator.Multiply, HighlightOpacity);
-		bookmarkMapImage.Composite(semiTransparentHighlight, CompositeOperator.Over);
+		realmHighlightImage.Evaluate(Channels.Alpha, EvaluateOperator.Multiply, HighlightOpacity);
+		bookmarkMapImage.Composite(realmHighlightImage, CompositeOperator.Over);
 	}
 
 	internal static MagickImage BuildRealmHighlight(
 		ProvinceMapBitmap provincesMap,
 		HashSet<ProvinceColor> provinceColorSet,
-		ProvinceColor realmColor
+		ProvinceColor realmColor,
+		byte[]? rgbaBuffer = null
 	) {
 		var width = provincesMap.Width;
 		var height = provincesMap.Height;
+		var pixelCount = width * height;
+		var rgba = rgbaBuffer ?? new byte[pixelCount * 4];
+		if (rgba.Length != pixelCount * 4) {
+			throw new ArgumentException(
+				$"Expected a highlight buffer of {pixelCount * 4} bytes, got {rgba.Length}.",
+				nameof(rgbaBuffer)
+			);
+		}
+		if (rgbaBuffer is not null) {
+			Array.Clear(rgba);
+		}
+
 		var rgb = provincesMap.GetRgbBytes();
-		var rgba = new byte[width * height * 4];
-		for (var pixelIndex = 0; pixelIndex < width * height; ++pixelIndex) {
-			var rgbOffset = pixelIndex * ProvinceMapBitmap.BytesPerPixel;
+		for (int pixelIndex = 0, rgbOffset = 0, rgbaOffset = 0; pixelIndex < pixelCount; ++pixelIndex, rgbOffset += ProvinceMapBitmap.BytesPerPixel, rgbaOffset += 4) {
 			var color = new ProvinceColor(rgb[rgbOffset], rgb[rgbOffset + 1], rgb[rgbOffset + 2]);
 			if (!provinceColorSet.Contains(color)) {
 				// Transparent pixels are left at zero.
 				continue;
 			}
-			var rgbaOffset = pixelIndex * 4;
 			rgba[rgbaOffset] = realmColor.R;
 			rgba[rgbaOffset + 1] = realmColor.G;
 			rgba[rgbaOffset + 2] = realmColor.B;

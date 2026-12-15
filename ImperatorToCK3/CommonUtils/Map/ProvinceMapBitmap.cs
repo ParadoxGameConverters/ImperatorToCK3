@@ -65,4 +65,58 @@ internal sealed class ProvinceMapBitmap {
 
 		return rgb.AsSpan(y * Width * BytesPerPixel, Width * BytesPerPixel);
 	}
+
+	/// <summary>
+	/// Resizes the bitmap to <paramref name="scaledWidth"/> x <paramref name="scaledHeight"/> using
+	/// nearest-neighbor sampling (matching ImageMagick's Point filter) and keeps the top-left
+	/// <paramref name="cropWidth"/> x <paramref name="cropHeight"/> region.
+	/// </summary>
+	internal ProvinceMapBitmap SampleNearest(int scaledWidth, int scaledHeight, int cropWidth, int cropHeight) {
+		if (scaledWidth <= 0) {
+			throw new ArgumentOutOfRangeException(nameof(scaledWidth), scaledWidth, "Scaled width must be positive.");
+		}
+		if (scaledHeight <= 0) {
+			throw new ArgumentOutOfRangeException(nameof(scaledHeight), scaledHeight, "Scaled height must be positive.");
+		}
+		if (cropWidth < 0 || cropWidth > scaledWidth) {
+			throw new ArgumentOutOfRangeException(nameof(cropWidth), cropWidth, $"Crop width must be between 0 and {scaledWidth}.");
+		}
+		if (cropHeight < 0 || cropHeight > scaledHeight) {
+			throw new ArgumentOutOfRangeException(nameof(cropHeight), cropHeight, $"Crop height must be between 0 and {scaledHeight}.");
+		}
+
+		var result = new byte[cropWidth * cropHeight * BytesPerPixel];
+		if (cropWidth == 0 || cropHeight == 0) {
+			return FromRgb(cropWidth, cropHeight, result);
+		}
+
+		var sourceXOffsets = new int[cropWidth];
+		for (var x = 0; x < cropWidth; ++x) {
+			var sourceX = (int)(((2L * x + 1) * Width) / (2L * scaledWidth));
+			if (sourceX >= Width) {
+				sourceX = Width - 1;
+			}
+			sourceXOffsets[x] = sourceX * BytesPerPixel;
+		}
+
+		var destRowOffset = 0;
+		for (var y = 0; y < cropHeight; ++y) {
+			var sourceY = (int)(((2L * y + 1) * Height) / (2L * scaledHeight));
+			if (sourceY >= Height) {
+				sourceY = Height - 1;
+			}
+			var sourceRowOffset = sourceY * Width * BytesPerPixel;
+			var destOffset = destRowOffset;
+			for (var x = 0; x < cropWidth; ++x) {
+				var sourceOffset = sourceRowOffset + sourceXOffsets[x];
+				result[destOffset] = rgb[sourceOffset];
+				result[destOffset + 1] = rgb[sourceOffset + 1];
+				result[destOffset + 2] = rgb[sourceOffset + 2];
+				destOffset += BytesPerPixel;
+			}
+			destRowOffset += cropWidth * BytesPerPixel;
+		}
+
+		return FromRgb(cropWidth, cropHeight, result);
+	}
 }

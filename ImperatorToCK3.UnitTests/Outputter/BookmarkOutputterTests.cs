@@ -604,9 +604,10 @@ public class BookmarkOutputterTests {
 
 			var config = new Configuration { OutputModName = OutputModName, CK3BookmarkDate = ConversionDate };
 			Directory.CreateDirectory(Path.Combine("output", OutputModName, "gfx", "interface", "bookmarks"));
+			var highlightBuffer = new byte[16 * 16 * 4];
 
-			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cRome, mapData, scaledProvincesMap, provDefs, bookmarkMapImage);
-			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cPlain, mapData, scaledProvincesMap, provDefs, bookmarkMapImage);
+			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cRome, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
+			await BookmarkOutputter.DrawPlayerTitleOnMap(config, characters, cPlain, mapData, scaledProvincesMap, provDefs, bookmarkMapImage, highlightBuffer);
 
 			var bookmarksDir = Path.Combine("output", OutputModName, "gfx", "interface", "bookmarks");
 			var highlightPath = Path.Combine(bookmarksDir, $"bm_converted_bm_converted_{holder.Id}.dds");
@@ -690,6 +691,49 @@ public class BookmarkOutputterTests {
 		using var pixels = highlight.GetPixels();
 		var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
 		Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 1, 0, 0));
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_ReusesProvidedBufferWithoutLeakingPreviousPixels() {
+		byte[] rgb = [255, 0, 0, 0, 255, 0];
+		var bitmap = ProvinceMapBitmap.FromRgb(2, 1, rgb);
+		var buffer = new byte[2 * 1 * 4];
+
+		using (var firstHighlight = BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[new ProvinceColor(255, 0, 0)],
+			new ProvinceColor(10, 20, 30),
+			buffer
+		)) {
+			using var pixels = firstHighlight.GetPixels();
+			var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+			Assert.Equal(new byte[] { 10, 20, 30, 255 }, GetRgba(rgba, 2, 0, 0));
+			Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 1, 0));
+		}
+
+		using (var secondHighlight = BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[new ProvinceColor(0, 255, 0)],
+			new ProvinceColor(40, 50, 60),
+			buffer
+		)) {
+			using var pixels = secondHighlight.GetPixels();
+			var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+			Assert.Equal(new byte[] { 0, 0, 0, 0 }, GetRgba(rgba, 2, 0, 0));
+			Assert.Equal(new byte[] { 40, 50, 60, 255 }, GetRgba(rgba, 2, 1, 0));
+		}
+	}
+
+	[Fact]
+	public void BuildRealmHighlight_ThrowsOnMismatchedBufferSize() {
+		var bitmap = ProvinceMapBitmap.FromRgb(1, 1, [1, 2, 3]);
+
+		Assert.Throws<ArgumentException>(() => BookmarkOutputter.BuildRealmHighlight(
+			bitmap,
+			[],
+			new ProvinceColor(1, 2, 3),
+			new byte[3]
+		));
 	}
 
 	[Fact]
