@@ -21,13 +21,26 @@ internal sealed class DNAFactory {
 	private readonly ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3HairColorToPaletteCoordinatesDict = new();
 	private readonly ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3SkinColorToPaletteCoordinatesDict = new();
 	private readonly ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3EyeColorToPaletteCoordinatesDict = new();
+	private readonly ConcurrentDictionary<(ushort X, ushort Y), DNA.PaletteCoordinates> hairPaletteCoordinatesCache = new();
+	private readonly ConcurrentDictionary<(ushort X, ushort Y), DNA.PaletteCoordinates> skinPaletteCoordinatesCache = new();
+	private readonly ConcurrentDictionary<(ushort X, ushort Y), DNA.PaletteCoordinates> eyePaletteCoordinatesCache = new();
+	private readonly object irHairPaletteLock = new();
+	private readonly object irSkinPaletteLock = new();
+	private readonly object irEyePaletteLock = new();
 	private readonly Dictionary<string, string[]> validCK3TemplateIdsByGeneId = [];
 
 	// Gene definitions and their middle templates depend only on the loaded CK3 genes, never on the
 	// character, so they are computed once in the constructor instead of per character.
 	private readonly Dictionary<string, MorphGene> morphGenesById = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, string> middleMorphTemplateByGeneId = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, HashSet<string>> morphTemplateIdsByGeneId = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, Dictionary<string, AccessoryGeneTemplate>> accessoryTemplatesByIdByGeneId = new(StringComparer.Ordinal);
+	private readonly ConcurrentDictionary<(string GeneId, string AgeSex, string ObjectName), AccessoryGeneTemplate?> smallestAccessoryTemplatesByObject = new();
+	private readonly ConcurrentDictionary<(string GeneId, string AgeSex, string ObjectName), AccessoryGeneTemplate?> firstAccessoryTemplatesByObject = new();
 	private readonly Dictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> accessoryMiddleValueByGeneAndAgeSex = [];
+	private MorphGene[] ck3MorphGenes = [];
+	private AccessoryGene[] ck3AccessoryGenes = [];
+	private string[] ageMorphTemplateIds = [];
 
 	// Morph genes that have a direct equivalent in Imperator, in the order they are converted in.
 	private static readonly string[] irMorphGenesWithDirectEquivalents = [
@@ -98,11 +111,21 @@ internal sealed class DNAFactory {
 	private void CacheValidCK3TemplateIdsByGene() {
 		foreach (var gene in ck3GenesDB.AccessoryGenes) {
 			validCK3TemplateIdsByGeneId[gene.Id] = [.. gene.GeneTemplates.Select(template => template.Id)];
+			accessoryTemplatesByIdByGeneId[gene.Id] = CacheAccessoryTemplatesById(gene);
 		}
 
 		foreach (var gene in ck3GenesDB.SpecialAccessoryGenes) {
 			validCK3TemplateIdsByGeneId[gene.Id] = [.. gene.GeneTemplates.Select(template => template.Id)];
+			accessoryTemplatesByIdByGeneId[gene.Id] = CacheAccessoryTemplatesById(gene);
 		}
+	}
+
+	private static Dictionary<string, AccessoryGeneTemplate> CacheAccessoryTemplatesById(AccessoryGene gene) {
+		var templatesById = new Dictionary<string, AccessoryGeneTemplate>(StringComparer.Ordinal);
+		foreach (var template in gene.GeneTemplates) {
+			templatesById[template.Id] = template;
+		}
+		return templatesById;
 	}
 
 	/// <summary>
@@ -110,8 +133,10 @@ internal sealed class DNAFactory {
 	/// gene definitions, so computing them once here keeps them out of the per-character path.
 	/// </summary>
 	private void CacheGeneMiddleValues() {
-		foreach (var gene in ck3GenesDB.MorphGenes) {
+		ck3MorphGenes = [.. ck3GenesDB.MorphGenes];
+		foreach (var gene in ck3MorphGenes) {
 			morphGenesById[gene.Id] = gene;
+			morphTemplateIdsByGeneId[gene.Id] = [.. gene.GeneTemplates.Select(template => template.Id)];
 			try {
 				middleMorphTemplateByGeneId[gene.Id] = ComputeMiddleMorphTemplateName(gene);
 			} catch (ArgumentOutOfRangeException) {
@@ -119,12 +144,23 @@ internal sealed class DNAFactory {
 				// recomputes it and reports the failure for that character only, as it did before.
 			}
 		}
+		if (morphGenesById.TryGetValue("gene_age", out var ageGene)) {
+			ageMorphTemplateIds = ComputeAgeMorphTemplateIds(ageGene);
+		}
 
-		foreach (var gene in ck3GenesDB.AccessoryGenes) {
+		ck3AccessoryGenes = [.. ck3GenesDB.AccessoryGenes];
+		foreach (var gene in ck3AccessoryGenes) {
 			foreach (var (ageSex, middleValue) in ComputeAccessoryMiddleValues(gene)) {
 				accessoryMiddleValueByGeneAndAgeSex[(gene.Id, ageSex)] = middleValue;
 			}
 		}
+	}
+
+	private static string[] ComputeAgeMorphTemplateIds(MorphGene ageGene) {
+		return ageGene.GeneTemplates
+			.Where(t => t.Id is not ("old_beauty_1" or "no_aging"))
+			.Select(t => t.Id)
+			.ToArray();
 	}
 
 	/// <summary>
@@ -169,19 +205,37 @@ internal sealed class DNAFactory {
 	}
 
 	internal DNA GenerateDNA(Imperator.Characters.Character irCharacter, PortraitData irPortraitData) {
+		return GenerateDNA(irCharacter, irPortraitData, PrecomputeColorDNA(irPortraitData));
+	}
+
+	/// <summary>
+	/// Converts the color genes and applies eye-color overrides. This has to run in character order,
+	/// because the closest-color cache is populated on demand and its contents affect later lookups.
+	/// </summary>
+	internal Dictionary<string, DNAColorGeneValue> PrecomputeColorDNA(PortraitData irPortraitData) {
+		var colorDNAValues = new Dictionary<string, DNAColorGeneValue>(3);
+		ConvertColorGenes(irPortraitData, colorDNAValues);
+		if (irPortraitData.AccessoryGenesDict["eye_accessory"].GeneTemplate == "red_eyes") {
+			SetRedEyes(colorDNAValues, ck3EyeColorToPaletteCoordinatesDict);
+		}
+		return colorDNAValues;
+	}
+
+	internal DNA GenerateDNA(
+		Imperator.Characters.Character irCharacter,
+		PortraitData irPortraitData,
+		Dictionary<string, DNAColorGeneValue> colorDNAValues
+	) {
 		var id = $"dna_{irCharacter.Id}";
 
-		var colorDNAValues = new Dictionary<string, DNAColorGeneValue>();
-		ConvertColorGenes(irPortraitData, colorDNAValues);
-
 		// Convert some accessory genes.
-		var accessoryDNAValues = new Dictionary<string, DNAAccessoryGeneValue>();
+		var accessoryDNAValues = new Dictionary<string, DNAAccessoryGeneValue>(ck3AccessoryGenes.Length + 4);
 		ConvertBeard(irCharacter, irPortraitData, accessoryDNAValues);
 		ConvertHairstyle(irCharacter, irPortraitData, accessoryDNAValues);
 		ConvertClothes(irCharacter, irPortraitData, accessoryDNAValues);
 		ConvertEyeAccessories(irCharacter, irPortraitData, colorDNAValues, accessoryDNAValues, ck3GenesDB, ck3EyeColorToPaletteCoordinatesDict);
 
-		var morphDNAValues = new Dictionary<string, DNAGeneValue>();
+		var morphDNAValues = new Dictionary<string, DNAGeneValue>(ck3MorphGenes.Length + 2);
 		ConvertMorphGenesWithDirectEquivalents(irPortraitData, morphDNAValues);
 
 		morphDNAValues.Add("gene_age", GetAgeGeneValue(irCharacter));
@@ -197,9 +251,10 @@ internal sealed class DNAFactory {
 
 	private void UseMiddleValuesForRemainingGenes(Imperator.Characters.Character irCharacter, Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues, Dictionary<string, DNAGeneValue> morphDNAValues) {
 		// Use middle values for the rest of the genes.
-		var missingMorphGenes = ck3GenesDB.MorphGenes
-			.Where(g => !morphDNAValues.ContainsKey(g.Id));
-		foreach (var gene in missingMorphGenes) {
+		foreach (var gene in ck3MorphGenes) {
+			if (morphDNAValues.ContainsKey(gene.Id)) {
+				continue;
+			}
 			if (!middleMorphTemplateByGeneId.TryGetValue(gene.Id, out var templateName)) {
 				// Only reachable for a gene without templates; recompute so the failure is reported
 				// for this character alone, as before the cache existed.
@@ -213,9 +268,12 @@ internal sealed class DNAFactory {
 			});
 		}
 
-		var missingAccessoryGenes = ck3GenesDB.AccessoryGenes
-			.Where(g => !accessoryDNAValues.ContainsKey(g.Id));
-		ApplyMiddleAccessoryValues(missingAccessoryGenes, irCharacter.AgeSex, accessoryMiddleValueByGeneAndAgeSex, accessoryDNAValues);
+		foreach (var gene in ck3AccessoryGenes) {
+			if (accessoryDNAValues.ContainsKey(gene.Id)) {
+				continue;
+			}
+			ApplyMiddleAccessoryValue(gene, irCharacter.AgeSex, accessoryMiddleValueByGeneAndAgeSex, accessoryDNAValues);
+		}
 	}
 
 	/// <summary>
@@ -228,31 +286,41 @@ internal sealed class DNAFactory {
 		IReadOnlyDictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
 		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
 		foreach (var gene in missingAccessoryGenes) {
-			if (!precomputedMiddleValues.TryGetValue((gene.Id, ageSex), out var middleValue)) {
-				if (gene.GeneTemplates.Count == 0) {
-					// A gene without templates has no middle template. Recompute it so the failure is
-					// reported for this character alone, as it was before the cache existed.
-					ComputeMiddleAccessoryTemplate(gene);
-				}
-				// Otherwise no template has a weight block for this age/sex, so the gene is skipped.
-				continue;
-			}
+			ApplyMiddleAccessoryValue(gene, ageSex, precomputedMiddleValues, accessoryDNAValues);
+		}
+	}
 
-			if (middleValue.ObjectName is not null) {
-				accessoryDNAValues[gene.Id] = new(middleValue.TemplateId, middleValue.ObjectName, middleValue.WeightBlock);
-			} else {
-				Logger.Warn($"Failed to find middle object for gene {gene.Id}!");
+	private static void ApplyMiddleAccessoryValue(
+		AccessoryGene gene,
+		string ageSex,
+		IReadOnlyDictionary<(string GeneId, string AgeSex), (string TemplateId, WeightBlock WeightBlock, string? ObjectName)> precomputedMiddleValues,
+		Dictionary<string, DNAAccessoryGeneValue> accessoryDNAValues) {
+		if (!precomputedMiddleValues.TryGetValue((gene.Id, ageSex), out var middleValue)) {
+			if (gene.GeneTemplates.Count == 0) {
+				// A gene without templates has no middle template. Recompute it so the failure is
+				// reported for this character alone, as it was before the cache existed.
+				ComputeMiddleAccessoryTemplate(gene);
 			}
+			// Otherwise no template has a weight block for this age/sex, so the gene is skipped.
+			return;
+		}
+
+		if (middleValue.ObjectName is not null) {
+			accessoryDNAValues[gene.Id] = new(middleValue.TemplateId, middleValue.ObjectName, middleValue.WeightBlock);
+		} else {
+			Logger.Warn($"Failed to find middle object for gene {gene.Id}!");
 		}
 	}
 
 	private void ConvertColorGenes(PortraitData irPortraitData, Dictionary<string, DNAColorGeneValue> colorDNAValues) {
 		// Convert colors. Palettes are 512x512, but we need a 0-255 value, so we divide the coordinates by 2.
-		var hairCoordinates = GetPaletteCoordinates(
-			irPortraitData.HairColorPaletteCoordinates, irHairPalettePixels, ck3HairColorToPaletteCoordinatesDict
+		var hairCoordinates = GetCachedPaletteCoordinates(
+			irPortraitData.HairColorPaletteCoordinates, irHairPalettePixels, ck3HairColorToPaletteCoordinatesDict,
+			hairPaletteCoordinatesCache, irHairPaletteLock
 		);
-		var hairCoordinates2 = GetPaletteCoordinates(
-			irPortraitData.HairColor2PaletteCoordinates, irHairPalettePixels, ck3HairColorToPaletteCoordinatesDict
+		var hairCoordinates2 = GetCachedPaletteCoordinates(
+			irPortraitData.HairColor2PaletteCoordinates, irHairPalettePixels, ck3HairColorToPaletteCoordinatesDict,
+			hairPaletteCoordinatesCache, irHairPaletteLock
 		);
 		colorDNAValues.Add("hair_color", new DNAColorGeneValue {
 			X = (byte)(hairCoordinates.X / 2),
@@ -261,11 +329,13 @@ internal sealed class DNAFactory {
 			YRecessive = (byte)(hairCoordinates2.Y / 2)
 		});
 
-		var skinCoordinates = GetPaletteCoordinates(
-			irPortraitData.SkinColorPaletteCoordinates, irSkinPalettePixels, ck3SkinColorToPaletteCoordinatesDict
+		var skinCoordinates = GetCachedPaletteCoordinates(
+			irPortraitData.SkinColorPaletteCoordinates, irSkinPalettePixels, ck3SkinColorToPaletteCoordinatesDict,
+			skinPaletteCoordinatesCache, irSkinPaletteLock
 		);
-		var skinCoordinates2 = GetPaletteCoordinates(
-			irPortraitData.SkinColor2PaletteCoordinates, irSkinPalettePixels, ck3SkinColorToPaletteCoordinatesDict
+		var skinCoordinates2 = GetCachedPaletteCoordinates(
+			irPortraitData.SkinColor2PaletteCoordinates, irSkinPalettePixels, ck3SkinColorToPaletteCoordinatesDict,
+			skinPaletteCoordinatesCache, irSkinPaletteLock
 		);
 		colorDNAValues.Add("skin_color", new DNAColorGeneValue {
 			X = (byte)(skinCoordinates.X / 2),
@@ -274,11 +344,13 @@ internal sealed class DNAFactory {
 			YRecessive = (byte)(skinCoordinates2.Y / 2)
 		});
 
-		var eyeCoordinates = GetPaletteCoordinates(
-			irPortraitData.EyeColorPaletteCoordinates, irEyePalettePixels, ck3EyeColorToPaletteCoordinatesDict
+		var eyeCoordinates = GetCachedPaletteCoordinates(
+			irPortraitData.EyeColorPaletteCoordinates, irEyePalettePixels, ck3EyeColorToPaletteCoordinatesDict,
+			eyePaletteCoordinatesCache, irEyePaletteLock
 		);
-		var eyeCoordinates2 = GetPaletteCoordinates(
-			irPortraitData.EyeColor2PaletteCoordinates, irEyePalettePixels, ck3EyeColorToPaletteCoordinatesDict
+		var eyeCoordinates2 = GetCachedPaletteCoordinates(
+			irPortraitData.EyeColor2PaletteCoordinates, irEyePalettePixels, ck3EyeColorToPaletteCoordinatesDict,
+			eyePaletteCoordinatesCache, irEyePaletteLock
 		);
 		colorDNAValues.Add("eye_color", new DNAColorGeneValue {
 			X = (byte)(eyeCoordinates.X / 2),
@@ -308,13 +380,14 @@ internal sealed class DNAFactory {
 			}
 
 			var ck3TemplateName = morphGeneTemplateMapper.GetCK3Template(geneName, irGeneData.TemplateName);
-			if (ck3Gene.GeneTemplates.All(t => t.Id != ck3TemplateName)) {
+			var ck3TemplateIds = morphTemplateIdsByGeneId[ck3Gene.Id];
+			if (ck3TemplateName is null || !ck3TemplateIds.Contains(ck3TemplateName)) {
 				Logger.Warn($"Could not find template {ck3TemplateName} for gene {geneName} in CK3!");
 				continue;
 			}
 
 			var ck3GeneTemplateRecessiveName = morphGeneTemplateMapper.GetCK3Template(geneName, irGeneData.TemplateRecessiveName);
-			if (ck3Gene.GeneTemplates.All(t => t.Id != ck3GeneTemplateRecessiveName)) {
+			if (ck3GeneTemplateRecessiveName is null || !ck3TemplateIds.Contains(ck3GeneTemplateRecessiveName)) {
 				Logger.Warn($"Could not find template {ck3GeneTemplateRecessiveName} for gene {geneName} in CK3!");
 				continue;
 			}
@@ -441,9 +514,13 @@ internal sealed class DNAFactory {
 		}
 
 		// Prefer using the smallest template that contains the object.
-		var ck3GeneTemplate = ck3Gene.GeneTemplates
-			.OrderBy(t => t.ObjectCountForAgeSex(irCharacter.AgeSex))
-			.FirstOrDefault(t => t.ContainsObjectForAgeSex(irCharacter.AgeSex, convertedSetEntry));
+		var ageSex = irCharacter.AgeSex;
+		var ck3GeneTemplate = smallestAccessoryTemplatesByObject.GetOrAdd(
+			(ck3Gene.Id, ageSex, convertedSetEntry),
+			_ => ck3Gene.GeneTemplates
+				.OrderBy(t => t.ObjectCountForAgeSex(ageSex))
+				.FirstOrDefault(t => t.ContainsObjectForAgeSex(ageSex, convertedSetEntry))
+		);
 		if (ck3GeneTemplate is null) {
 			Logger.Warn($"No template found for {convertedSetEntry} in CK3 gene {ck3Gene.Id}!");
 			return null;
@@ -453,8 +530,11 @@ internal sealed class DNAFactory {
 			Logger.Warn($"No object mappings found for {geneInfo.ObjectNameRecessive} in gene {irGeneName}!");
 			return null;
 		}
-		var ck3GeneTemplateRecessive = ck3Gene.GeneTemplates
-			.FirstOrDefault(t => t.ContainsObjectForAgeSex(irCharacter.AgeSex, convertedSetEntryRecessive));
+		var ck3GeneTemplateRecessive = firstAccessoryTemplatesByObject.GetOrAdd(
+			(ck3Gene.Id, ageSex, convertedSetEntryRecessive),
+			_ => ck3Gene.GeneTemplates
+				.FirstOrDefault(t => t.ContainsObjectForAgeSex(ageSex, convertedSetEntryRecessive))
+		);
 		if (ck3GeneTemplateRecessive is null) {
 			Logger.Warn($"No template found for {convertedSetEntryRecessive} in CK3 gene {ck3Gene.Id}!");
 			return null;
@@ -498,15 +578,24 @@ internal sealed class DNAFactory {
 		}
 		double percentage = (irCharacter.Id % 100) / 100.0;
 
-		var ck3GeneTemplate = ck3Gene.GeneTemplates.First(t => t.Id == ck3GeneTemplateName);
+		var ck3GeneTemplate = GetAccessoryTemplateById(ck3Gene, ck3GeneTemplateName);
 		var ck3WeightBlock = ck3GeneTemplate.AgeSexWeightBlocks[irCharacter.AgeSex];
 		var ck3ObjectName = ck3WeightBlock.GetMatchingObject(percentage) ?? ck3WeightBlock.ObjectNames.First();
 
-		var ck3GeneTemplateRecessive = ck3Gene.GeneTemplates.First(t => t.Id == ck3GeneTemplateNameRecessive);
+		var ck3GeneTemplateRecessive = GetAccessoryTemplateById(ck3Gene, ck3GeneTemplateNameRecessive);
 		var ck3WeightBlockRecessive = ck3GeneTemplateRecessive.AgeSexWeightBlocks[irCharacter.AgeSex];
 		var ck3ObjectNameRecessive = ck3WeightBlockRecessive.GetMatchingObject(percentage) ?? ck3WeightBlockRecessive.ObjectNames.First();
 
 		return new DNAAccessoryGeneValue(ck3GeneTemplateName, ck3ObjectName, ck3WeightBlock, ck3GeneTemplateNameRecessive, ck3ObjectNameRecessive, ck3WeightBlockRecessive);
+	}
+
+	private AccessoryGeneTemplate GetAccessoryTemplateById(AccessoryGene gene, string templateId) {
+		var templatesById = accessoryTemplatesByIdByGeneId[gene.Id];
+		if (templatesById.TryGetValue(templateId, out var template)) {
+			return template;
+		}
+		// Preserve the exception type from the previous linear lookup for malformed gene definitions.
+		return gene.GeneTemplates.First(t => t.Id == templateId);
 	}
 
 	private void BuildColorConversionCaches(
@@ -548,6 +637,27 @@ internal sealed class DNAFactory {
 		return new DNA.PaletteCoordinates();
 	}
 
+	private static DNA.PaletteCoordinates GetCachedPaletteCoordinates(
+		PaletteCoordinates irPaletteCoordinates,
+		IPixelCollection<ushort> irPalettePixels,
+		ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3ColorToCoordinatesDict,
+		ConcurrentDictionary<(ushort X, ushort Y), DNA.PaletteCoordinates> irCoordinatesCache,
+		object irPaletteLock
+	) {
+		return irCoordinatesCache.GetOrAdd(
+			((ushort)irPaletteCoordinates.X, (ushort)irPaletteCoordinates.Y),
+			key => {
+				lock (irPaletteLock) {
+					return GetPaletteCoordinates(
+						new PaletteCoordinates { X = key.X, Y = key.Y },
+						irPalettePixels,
+						ck3ColorToCoordinatesDict
+					);
+				}
+			}
+		);
+	}
+
 	private static DNA.PaletteCoordinates GetCoordinatesOfClosestCK3Color(
 		IMagickColor<ushort> irColor,
 		ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates> ck3ColorToCoordinatesDict
@@ -556,10 +666,18 @@ internal sealed class DNAFactory {
 			return foundCoordinates;
 		}
 
-		// Find the closest color in the CK3 palette with the 3D distance formula.
-		var closestColorCoordinates = FindClosestColor(irColor, ck3ColorToCoordinatesDict);
-		ck3ColorToCoordinatesDict[irColor] = closestColorCoordinates;
-		return closestColorCoordinates;
+		// The closest-color search reads the whole palette dictionary, so misses are serialized.
+		// This keeps the result independent of parallel DNA conversion timing.
+		lock (ck3ColorToCoordinatesDict) {
+			if (ck3ColorToCoordinatesDict.TryGetValue(irColor, out foundCoordinates)) {
+				return foundCoordinates;
+			}
+
+			// Find the closest color in the CK3 palette with the 3D distance formula.
+			var closestColorCoordinates = FindClosestColor(irColor, ck3ColorToCoordinatesDict);
+			ck3ColorToCoordinatesDict[irColor] = closestColorCoordinates;
+			return closestColorCoordinates;
+		}
 	}
 
 	// Finds the CK3 palette color closest to the given color with the 3D distance formula.
@@ -694,15 +812,12 @@ internal sealed class DNAFactory {
 	private DNAGeneValue GetAgeGeneValue(Imperator.Characters.Character irCharacter) {
 		// Age is not stored in I:R character DNA.
 		const string ck3AgeGeneName = "gene_age";
-		if (!morphGenesById.TryGetValue(ck3AgeGeneName, out var ck3Gene)) {
+		if (!morphGenesById.ContainsKey(ck3AgeGeneName)) {
 			throw new InvalidOperationException($"Could not find CK3 morph gene {ck3AgeGeneName}!");
 		}
-		var excludedAgeTemplateNames = new HashSet<string> {"old_beauty_1", "no_aging"};
-		var possibleAgeTemplates = ck3Gene.GeneTemplates
-			.Where(t => !excludedAgeTemplateNames.Contains(t.Id))
-			.ToArray();
-		var selectedTemplateName = possibleAgeTemplates[(int)(irCharacter.Id % (ulong)possibleAgeTemplates.Length)].Id;
-		var selectedTemplateRecessiveName = possibleAgeTemplates[(int)(irCharacter.Age % possibleAgeTemplates.Length)].Id;
+		var possibleAgeTemplateIds = ageMorphTemplateIds;
+		var selectedTemplateName = possibleAgeTemplateIds[(int)(irCharacter.Id % (ulong)possibleAgeTemplateIds.Length)];
+		var selectedTemplateRecessiveName = possibleAgeTemplateIds[(int)(irCharacter.Age % possibleAgeTemplateIds.Length)];
 
 		return new DNAGeneValue {
 			TemplateName = selectedTemplateName,

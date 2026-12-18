@@ -603,6 +603,142 @@ public class CK3CharacterTests {
 		}
 	}
 
+	[Fact]
+	public void PurgeUnneededCharacters_RemovesCascadeOfChildlessDynastyMembers() {
+		var titles = new Title.LandedTitles();
+		var characters = new CharacterCollection();
+		var landed = CreateDynastyCharacter("landed", "landed_dynasty", characters);
+		var grandparent = CreateDynastyCharacter("grandparent", "landed_dynasty", characters);
+		var parent = CreateDynastyCharacter("parent", "landed_dynasty", characters);
+		var child = CreateDynastyCharacter("child", "landed_dynasty", characters);
+		characters.Add(landed);
+		characters.Add(grandparent);
+		characters.Add(parent);
+		characters.Add(child);
+		parent.Father = grandparent;
+		child.Father = parent;
+
+		var kingdom = titles.Add("k_test");
+		kingdom.SetHolder(landed, ConversionDate);
+		var dynasties = new DynastyCollection { new Dynasty("landed_dynasty", new BufferedReader()) };
+
+		characters.PurgeUnneededCharacters(titles, dynasties, new HouseCollection(), ConversionDate);
+
+		characters.Select(c => c.Id).Should().Equal("landed");
+	}
+
+	[Fact]
+	public void PurgeUnneededCharacters_NonRemovableChildKeepsItsParents() {
+		var titles = new Title.LandedTitles();
+		var characters = new CharacterCollection();
+		var landed = CreateDynastyCharacter("landed", "landed_dynasty", characters);
+		var grandparent = CreateDynastyCharacter("grandparent", "landed_dynasty", characters);
+		var parent = CreateDynastyCharacter("parent", "landed_dynasty", characters);
+		var protectedChild = CreateDynastyCharacter("protected_child", "landed_dynasty", characters, fromImperator: true);
+		var childlessSibling = CreateDynastyCharacter("childless_sibling", "landed_dynasty", characters);
+		characters.Add(landed);
+		characters.Add(grandparent);
+		characters.Add(parent);
+		characters.Add(protectedChild);
+		characters.Add(childlessSibling);
+		parent.Father = grandparent;
+		protectedChild.Father = parent;
+		childlessSibling.Father = grandparent;
+
+		var kingdom = titles.Add("k_test");
+		kingdom.SetHolder(landed, ConversionDate);
+		var dynasties = new DynastyCollection { new Dynasty("landed_dynasty", new BufferedReader()) };
+
+		characters.PurgeUnneededCharacters(titles, dynasties, new HouseCollection(), ConversionDate);
+
+		characters.Select(c => c.Id).Should().BeEquivalentTo("landed", "grandparent", "parent", "protected_child");
+	}
+
+	[Fact]
+	public void PurgeUnneededCharacters_CountsSharedMotherAndFatherOnce() {
+		var titles = new Title.LandedTitles();
+		var characters = new CharacterCollection();
+		var landed = CreateDynastyCharacter("landed", "landed_dynasty", characters);
+		var parent = CreateDynastyCharacter("parent", "landed_dynasty", characters);
+		var child = CreateDynastyCharacter("child", "landed_dynasty", characters);
+		characters.Add(landed);
+		characters.Add(parent);
+		characters.Add(child);
+		child.Mother = parent;
+		child.Father = parent;
+
+		var kingdom = titles.Add("k_test");
+		kingdom.SetHolder(landed, ConversionDate);
+		var dynasties = new DynastyCollection { new Dynasty("landed_dynasty", new BufferedReader()) };
+
+		characters.PurgeUnneededCharacters(titles, dynasties, new HouseCollection(), ConversionDate);
+
+		characters.Select(c => c.Id).Should().Equal("landed");
+	}
+
+	[Fact]
+	public void PurgeUnneededCharacters_RemovesCandidatesOutsideLandedDynastiesEvenWithChildren() {
+		var characters = new CharacterCollection();
+		var parent = CreateDynastyCharacter("parent", "unlanded_dynasty", characters);
+		var child = CreateDynastyCharacter("child", "unlanded_dynasty", characters);
+		characters.Add(parent);
+		characters.Add(child);
+		child.Father = parent;
+
+		characters.PurgeUnneededCharacters(
+			new Title.LandedTitles(),
+			new DynastyCollection(),
+			new HouseCollection(),
+			ConversionDate
+		);
+
+		characters.Should().BeEmpty();
+	}
+
+	[Fact]
+	public void PurgeUnneededCharacters_KeepsAllCharactersWhenNothingIsPurgeable() {
+		var titles = new Title.LandedTitles();
+		var characters = new CharacterCollection();
+		var landed = CreateDynastyCharacter("landed", "landed_dynasty", characters);
+		var protectedChild = CreateDynastyCharacter("protected_child", "landed_dynasty", characters, fromImperator: true);
+		characters.Add(landed);
+		characters.Add(protectedChild);
+		protectedChild.Father = landed;
+		var kingdom = titles.Add("k_test");
+		kingdom.SetHolder(landed, ConversionDate);
+		var dynasties = new DynastyCollection { new Dynasty("landed_dynasty", new BufferedReader()) };
+
+		characters.PurgeUnneededCharacters(titles, dynasties, new HouseCollection(), ConversionDate);
+
+		characters.Select(c => c.Id).Should().BeEquivalentTo("landed", "protected_child");
+	}
+
+	[Fact]
+	public void PurgeUnneededCharacters_ClearsParentLinksOfSurvivingChildren() {
+		var characters = new CharacterCollection();
+		var removedParent = CreateDynastyCharacter("parent", "unlanded_dynasty", characters);
+		var survivingChild = CreateDynastyCharacter("child", "unlanded_dynasty", characters, fromImperator: true);
+		characters.Add(removedParent);
+		characters.Add(survivingChild);
+		survivingChild.Father = removedParent;
+
+		characters.PurgeUnneededCharacters(
+			new Title.LandedTitles(),
+			new DynastyCollection(),
+			new HouseCollection(),
+			ConversionDate
+		);
+
+		characters.Select(c => c.Id).Should().Equal("child");
+		survivingChild.FatherId.Should().BeNull();
+	}
+
+	private static Character CreateDynastyCharacter(string id, string dynastyId, CharacterCollection characters, bool fromImperator = false) {
+		return new Character(id, new BufferedReader($"dynasty={dynastyId} 800.1.1={{ birth=yes }}"), characters) {
+			FromImperator = fromImperator,
+		};
+	}
+
 	private static object? GetBackingFieldValue(object target, string fieldName) {
 		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}

@@ -1,14 +1,17 @@
 using commonItems;
+using commonItems.Mods;
 using ImageMagick;
 using ImperatorToCK3.CK3.Characters;
 using ImperatorToCK3.CommonUtils.Genes;
 using ImperatorCharacter = ImperatorToCK3.Imperator.Characters.Character;
 using ImperatorToCK3.Imperator.Characters;
+using Ck3CharacterCollection = ImperatorToCK3.CK3.Characters.CharacterCollection;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using Xunit.Sdk;
 using Xunit;
 
@@ -600,5 +603,236 @@ public sealed class DNAFactoryTests {
 		Assert.True(accessoryDna.TryGetValue("special_headgear_spectacles", out var v));
 		Assert.Equal("eye_patch", v.TemplateName);
 		Assert.Equal("patch_b", v.ObjectName);
+	}
+
+	[Fact]
+	public void GenerateDNA_ProducesAllGeneGroupsAndExcludesSpecialAgeTemplates() {
+		var factory = CreateDnaFactory();
+		var irCharacter = CreatePortraitCharacter(42);
+		var portraitData = CreatePortraitDataForGeneration();
+
+		var dna = factory.GenerateDNA(irCharacter, portraitData);
+		var lines = dna.DNALines.ToArray();
+		var ageLine = Assert.Single(lines, line => line.StartsWith("gene_age={", StringComparison.Ordinal));
+
+		Assert.Contains(lines, line => line.StartsWith("hair_color={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("skin_color={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("eye_color={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("gene_head_height={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("eye_accessory={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("beards={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("hairstyles={", StringComparison.Ordinal));
+		Assert.Contains(lines, line => line.StartsWith("clothes={", StringComparison.Ordinal));
+		Assert.DoesNotContain("old_beauty_1", ageLine);
+		Assert.DoesNotContain("no_aging", ageLine);
+	}
+
+	[Fact]
+	public void PrecomputeColorDNA_AppliesRedEyeOverrideForRedEyesTemplate() {
+		var factory = CreateDnaFactory();
+		var portraitData = CreatePortraitDataForGeneration();
+		portraitData.AccessoryGenesDict["eye_accessory"] = new AccessoryGeneData {
+			GeneTemplate = "red_eyes",
+			ObjectName = "normal_eyes_obj",
+			GeneTemplateRecessive = "red_eyes",
+			ObjectNameRecessive = "normal_eyes_obj",
+		};
+
+		var colors = factory.PrecomputeColorDNA(portraitData);
+
+		var eyeColorDict = (ConcurrentDictionary<IMagickColor<ushort>, DNA.PaletteCoordinates>)typeof(DNAFactory)
+			.GetField("ck3EyeColorToPaletteCoordinatesDict", BindingFlags.Instance | BindingFlags.NonPublic)!
+			.GetValue(factory)!;
+		var redCoordinates = InvokePrivateStatic<DNA.PaletteCoordinates>(
+			"GetCoordinatesOfClosestCK3Color",
+			new MagickColor("#ff0000"),
+			eyeColorDict
+		);
+		Assert.Equal((byte)(redCoordinates.X / 2), colors["eye_color"].X);
+		Assert.Equal((byte)(redCoordinates.Y / 2), colors["eye_color"].Y);
+	}
+
+	[Fact]
+	public void ConvertImperatorCharacterDNA_SkipsCharactersWithInvalidPortraitData() {
+		var factory = CreateDnaFactory();
+		var characters = new Ck3CharacterCollection();
+		var valid = CreateCharacterForDnaConversion("valid", 1, characters);
+		var precomputeFails = CreateCharacterForDnaConversion("precompute_fails", 2, characters);
+		precomputeFails.ImperatorCharacter!.PortraitData!.AccessoryGenesDict.Remove("eye_accessory");
+		var conversionFails = CreateCharacterForDnaConversion("conversion_fails", 3, characters);
+		conversionFails.ImperatorCharacter!.PortraitData!.MorphGenesDict.Remove("gene_head_height");
+
+		characters.ConvertImperatorCharacterDNA(factory, maxDegreeOfParallelism: 2);
+
+		Assert.NotNull(valid.DNA);
+		Assert.Null(precomputeFails.DNA);
+		Assert.Null(conversionFails.DNA);
+	}
+
+	[Fact]
+	public void ConvertImperatorCharacterDNA_ProducesSameDnaSequentiallyAndInParallel() {
+		var factory = CreateDnaFactory();
+		var sequentialCharacters = CreateCharacterCollectionForDnaConversion(80);
+		var parallelCharacters = CreateCharacterCollectionForDnaConversion(80);
+
+		sequentialCharacters.ConvertImperatorCharacterDNA(factory, maxDegreeOfParallelism: 1);
+		parallelCharacters.ConvertImperatorCharacterDNA(factory, maxDegreeOfParallelism: 4);
+
+		var sequentialOutput = GetDnaOutput(sequentialCharacters);
+		var parallelOutput = GetDnaOutput(parallelCharacters);
+
+		Assert.Equal(80, sequentialOutput.Count);
+		Assert.Equal(sequentialOutput, parallelOutput);
+	}
+
+	[Fact]
+	public void ConvertImperatorCharacterDNA_SecondRunMatchesFirstRunWithWarmCaches() {
+		var factory = CreateDnaFactory();
+		var firstRun = CreateCharacterCollectionForDnaConversion(40);
+		var secondRun = CreateCharacterCollectionForDnaConversion(40);
+
+		firstRun.ConvertImperatorCharacterDNA(factory, maxDegreeOfParallelism: 4);
+		secondRun.ConvertImperatorCharacterDNA(factory, maxDegreeOfParallelism: 4);
+
+		Assert.Equal(GetDnaOutput(firstRun), GetDnaOutput(secondRun));
+	}
+
+	private static DNAFactory CreateDnaFactory() {
+		var irModFS = new ModFilesystem("TestFiles/Imperator/game", Array.Empty<Mod>());
+		var ck3ModFS = new ModFilesystem("TestFiles/CK3/game", Array.Empty<Mod>());
+		return new DNAFactory(irModFS, ck3ModFS);
+	}
+
+	private static ImperatorCharacter CreatePortraitCharacter(ulong id) {
+		var character = CreateAdultMale(id);
+		SetNonPublicField(character, "<PortraitData>k__BackingField", CreatePortraitDataForGeneration(id));
+		return character;
+	}
+
+	private static PortraitData CreatePortraitDataForGeneration(ulong variant = 0) {
+		var dummyDna = Convert.ToBase64String(new byte[12]);
+		var portraitData = new PortraitData(dummyDna, new GenesDB());
+		int offset = (int)(variant % 16);
+		portraitData.HairColorPaletteCoordinates.X = offset;
+		portraitData.HairColorPaletteCoordinates.Y = (offset * 3) % 16;
+		portraitData.HairColor2PaletteCoordinates.X = (offset * 5) % 16;
+		portraitData.HairColor2PaletteCoordinates.Y = (offset * 7) % 16;
+		portraitData.SkinColorPaletteCoordinates.X = (offset * 11) % 16;
+		portraitData.SkinColorPaletteCoordinates.Y = (offset * 13) % 16;
+		portraitData.SkinColor2PaletteCoordinates.X = 0;
+		portraitData.SkinColor2PaletteCoordinates.Y = 0;
+		portraitData.EyeColorPaletteCoordinates.X = (offset * 2) % 16;
+		portraitData.EyeColorPaletteCoordinates.Y = (offset * 9) % 16;
+		portraitData.EyeColor2PaletteCoordinates.X = (offset * 4) % 16;
+		portraitData.EyeColor2PaletteCoordinates.Y = (offset * 15) % 16;
+
+		(string Gene, string IrTemplate, string Ck3Template)[] directGenes = [
+			("gene_head_height", "head_height_low", "head_height_neg"),
+			("gene_head_width", "head_width_low", "head_width_neg"),
+			("gene_head_profile", "head_profile_low", "head_profile_neg"),
+			("gene_head_top_height", "head_top_height_low", "head_top_height_neg"),
+			("gene_head_top_width", "head_top_width_low", "head_top_width_neg"),
+			("gene_forehead_height", "forehead_height_low", "forehead_height_neg"),
+			("gene_forehead_width", "forehead_width_low", "forehead_width_neg"),
+			("gene_forehead_angle", "forehead_angle_low", "forehead_angle_neg"),
+			("gene_forehead_roundness", "forehead_roundness_low", "forehead_roundness_neg"),
+			("gene_forehead_brow_height", "forehead_brow_height_low", "forehead_brow_height_neg"),
+			("gene_neck_length", "neck_length_low", "neck_length_neg"),
+			("gene_neck_width", "neck_width_low", "neck_width_neg"),
+			("gene_chin_forward", "chin_forward_low", "chin_forward_neg"),
+			("gene_chin_height", "chin_height_low", "chin_height_neg"),
+			("gene_chin_width", "chin_width_low", "chin_width_neg"),
+			("gene_eye_distance", "eye_distance_low", "eye_distance_neg"),
+			("gene_eye_height", "eye_height_low", "eye_height_neg"),
+			("gene_eye_angle", "eye_angle_low", "eye_angle_neg"),
+			("gene_eye_depth", "eye_depth_low", "eye_depth_neg"),
+			("gene_eye_shut", "eye_shut_low", "eye_shut_neg"),
+			("gene_mouth_width", "mouth_width_low", "mouth_width_neg"),
+			("gene_mouth_forward", "mouth_forward_low", "mouth_forward_neg"),
+			("gene_mouth_height", "mouth_height_low", "mouth_height_neg"),
+			("gene_mouth_corner_height", "mouth_corner_height_low", "mouth_corner_height_neg"),
+			("gene_mouth_corner_depth", "mouth_corner_depth_low", "mouth_corner_depth_neg"),
+			("gene_mouth_lower_lip_size", "mouth_lower_lip_size_low", "mouth_lower_lip_size_neg"),
+			("gene_mouth_upper_lip_size", "mouth_upper_lip_size_low", "mouth_upper_lip_size_neg"),
+			("gene_jaw_forward", "jaw_forward_low", "jaw_forward_neg"),
+			("gene_jaw_angle", "jaw_angle_low", "jaw_angle_neg"),
+			("gene_jaw_height", "jaw_height_low", "jaw_height_neg"),
+			("gene_jaw_width", "jaw_width_low", "jaw_width_neg"),
+			("gene_bs_jaw_def", "bs_jaw_def_none", "jaw_def_neg"),
+			("complexion", "roman_1", "complexion_1"),
+		];
+		var templateMapper = new ImperatorToCK3.Mappers.Gene.MorphGeneTemplateMapper(
+			"configurables/morph_gene_templates_map.txt");
+		foreach (var (geneName, irTemplate, ck3Template) in directGenes) {
+			Assert.Equal(ck3Template, templateMapper.GetCK3Template(geneName, irTemplate));
+			portraitData.MorphGenesDict[geneName] = new MorphGeneData {
+				TemplateName = irTemplate,
+				Value = 100,
+				TemplateRecessiveName = irTemplate,
+				ValueRecessive = 100,
+			};
+		}
+		portraitData.AccessoryGenesDict["eye_accessory"] = new AccessoryGeneData {
+			GeneTemplate = "normal_eyes",
+			ObjectName = "normal_eyes_obj",
+			GeneTemplateRecessive = "normal_eyes",
+			ObjectNameRecessive = "normal_eyes_obj",
+		};
+		portraitData.AccessoryGenesDict["beards"] = new AccessoryGeneData {
+			GeneTemplate = "beard_short",
+			ObjectName = "male_beard_1",
+			GeneTemplateRecessive = "beard_short",
+			ObjectNameRecessive = "male_beard_1",
+		};
+		portraitData.AccessoryGenesDict["hairstyles"] = new AccessoryGeneData {
+			GeneTemplate = "male_hair_roman_1",
+			ObjectName = "male_hair_roman_1",
+			GeneTemplateRecessive = "male_hair_roman_1",
+			ObjectNameRecessive = "male_hair_roman_1",
+		};
+		portraitData.AccessoryGenesDict["clothes"] = new AccessoryGeneData {
+			GeneTemplate = "roman_clothes",
+			ObjectName = "roman_clothes",
+			GeneTemplateRecessive = "roman_clothes",
+			ObjectNameRecessive = "roman_clothes",
+		};
+		return portraitData;
+	}
+
+	private static Ck3CharacterCollection CreateCharacterCollectionForDnaConversion(int count) {
+		var characters = new Ck3CharacterCollection();
+		for (ulong i = 1; i <= (ulong)count; ++i) {
+			CreateCharacterForDnaConversion($"character{i}", i, characters);
+		}
+		return characters;
+	}
+
+	private static ImperatorToCK3.CK3.Characters.Character CreateCharacterForDnaConversion(
+		string id,
+		ulong imperatorId,
+		Ck3CharacterCollection characters
+	) {
+		var ck3Character = new ImperatorToCK3.CK3.Characters.Character(
+			id,
+			$"Character {imperatorId}",
+			new Date(800, 1, 1),
+			characters
+		) {
+			ImperatorCharacter = CreatePortraitCharacter(imperatorId),
+		};
+		characters.Add(ck3Character);
+		return ck3Character;
+	}
+
+	private static List<string> GetDnaOutput(Ck3CharacterCollection characters) {
+		return characters
+			.OrderBy(character => character.Id, StringComparer.Ordinal)
+			.Select(character => {
+				Assert.NotNull(character.DNA);
+				var sb = new StringBuilder();
+				character.DNA!.WriteGenes(sb);
+				return sb.ToString();
+			})
+			.ToList();
 	}
 }
