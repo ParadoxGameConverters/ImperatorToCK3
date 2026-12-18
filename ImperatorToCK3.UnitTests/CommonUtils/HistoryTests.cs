@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using Xunit;
 
 namespace ImperatorToCK3.UnitTests.CommonUtils;
@@ -293,6 +294,28 @@ public class HistoryTests {
 			"5.1.1 = { holder = nero }" + Environment.NewLine +
 			"540.1.1 = { holder = justinian culture = roman }" + Environment.NewLine;
 		Assert.Equal(expectedStr, PDXSerializer.Serialize(history));
+	}
+
+	[Fact]
+	public void AppendSerializedMatchesSerializeAndReportsWhenEmpty() {
+		var fields = new IdObjectCollection<string, IHistoryField> {
+			new SimpleHistoryField("holder", new OrderedSet<string> {"holder"}, null),
+			new SimpleHistoryField("culture", new OrderedSet<string> {"culture"}, "greek"),
+		};
+		var history = new History(fields);
+		history.Fields["holder"].AddEntryToHistory(new Date(5, 1, 1), "holder", "nero");
+
+		var expected = history.Serialize(indent: "\t", withBraces: false);
+		var sb = new StringBuilder("prefix");
+		var appended = history.AppendSerialized(sb, indent: "\t", withBraces: false);
+
+		Assert.True(appended);
+		Assert.Equal("prefix" + expected, sb.ToString());
+
+		var emptyHistory = new History();
+		var emptyBuilder = new StringBuilder("prefix");
+		Assert.False(emptyHistory.AppendSerialized(emptyBuilder, indent: "\t", withBraces: false));
+		Assert.Equal("prefix", emptyBuilder.ToString());
 	}
 
 	[Fact]

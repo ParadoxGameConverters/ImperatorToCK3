@@ -412,6 +412,132 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void IndexedDeFactoVassalTraversalMatchesCollectionScan() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		var empire = titles.Add("e_empire");
+		var kingdom1 = titles.Add("k_kingdom1");
+		var kingdom2 = titles.Add("k_kingdom2");
+		var duchy = titles.Add("d_duchy");
+		var county1 = titles.Add("c_county1");
+		var county2 = titles.Add("c_county2");
+		var directCounty = titles.Add("c_direct");
+		kingdom1.SetDeFactoLiege(empire, date);
+		kingdom2.SetDeFactoLiege(empire, date);
+		duchy.SetDeFactoLiege(kingdom2, date);
+		county1.SetDeFactoLiege(duchy, date);
+		county2.SetDeFactoLiege(duchy, date);
+		directCounty.SetDeFactoLiege(empire, date);
+
+		var index = titles.BuildDeFactoVassalsByLiegeId(date, out var titlesWithLiege);
+		var expected = empire.GetDeFactoVassalsAndBelow(date, rankFilter: "ck");
+		var actual = empire.GetDeFactoVassalsAndBelow("ck", index);
+
+		Assert.Equal(expected.Keys, actual.Keys);
+		Assert.All(expected, entry => Assert.Same(entry.Value, actual[entry.Key]));
+		Assert.DoesNotContain(empire.Id, titlesWithLiege);
+		Assert.Contains("k_kingdom1", titlesWithLiege);
+		Assert.Contains("c_county1", titlesWithLiege);
+	}
+
+	[Fact]
+	public void ExcessDevelopmentIsDistributedToVassalsFoundThroughDeFactoIndex() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(
+			new BufferedReader(
+				"e_top = {} " +
+				"d_mid = {} " +
+				"c_high = { b_high = { province = 1 } } " +
+				"c_low1 = { b_low1 = { province = 2 } } " +
+				"c_low2 = { b_low2 = { province = 3 } }"
+			),
+			new ColorFactory()
+		);
+		var empire = titles["e_top"];
+		var duchy = titles["d_mid"];
+		var high = titles["c_high"];
+		var low1 = titles["c_low1"];
+		var low2 = titles["c_low2"];
+		duchy.DeJureLiege = empire;
+		high.DeJureLiege = duchy;
+		low1.DeJureLiege = duchy;
+		low2.DeJureLiege = duchy;
+		duchy.SetDeFactoLiege(empire, date);
+		high.SetDeFactoLiege(duchy, date);
+		low1.SetDeFactoLiege(duchy, date);
+		low2.SetDeFactoLiege(duchy, date);
+
+		var characters = new CharacterCollection();
+		var holder = new ImperatorToCK3.CK3.Characters.Character("holder", "Holder", new Date(800, 1, 1), characters);
+		characters.Add(holder);
+		empire.SetHolder(holder, date);
+
+		var ck3Provinces = new ImperatorToCK3.CK3.Provinces.ProvinceCollection {
+			new(1) { PrimaryImperatorProvince = new Province(1) { CivilizationValue = 20 } },
+			new(2) { PrimaryImperatorProvince = new Province(2) { CivilizationValue = 5 } },
+			new(3) { PrimaryImperatorProvince = new Province(3) { CivilizationValue = 5 } },
+		};
+
+		titles.ImportDevelopmentFromImperator(ck3Provinces, date, irCivilizationWorth: 10);
+
+		Assert.Equal(100, high.GetDevelopmentLevel(date));
+		Assert.Equal(100, low1.GetDevelopmentLevel(date));
+		Assert.Equal(100, low2.GetDevelopmentLevel(date));
+	}
+
+	[Fact]
+	public void RemoveInvalidLandlessTitles_RevokesAndRemovesOnlyEligibleTitles() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(
+			new BufferedReader(
+				"c_county = { b_barony = { province = 1 } } " +
+				"k_has_county = {} " +
+				"d_no_county = {} " +
+				"d_landless = { landless = yes } " +
+				"d_generated = {}"
+			),
+			new ColorFactory()
+		);
+		var county = titles["c_county"];
+		var hasCounty = titles["k_has_county"];
+		var noCounty = titles["d_no_county"];
+		var landless = titles["d_landless"];
+		var generated = titles["d_generated"];
+		typeof(Title).GetProperty(nameof(Title.IsCreatedFromImperator))!.SetValue(generated, true);
+
+		var characters = new CharacterCollection();
+		var countyHolder = new ImperatorToCK3.CK3.Characters.Character("county_holder", "County Holder", new Date(800, 1, 1), characters);
+		var otherHolder = new ImperatorToCK3.CK3.Characters.Character("other_holder", "Other Holder", new Date(800, 1, 1), characters);
+		var landlessHolder = new ImperatorToCK3.CK3.Characters.Character("landless_holder", "Landless Holder", new Date(800, 1, 1), characters);
+		characters.Add(countyHolder);
+		characters.Add(otherHolder);
+		characters.Add(landlessHolder);
+		county.SetHolder(countyHolder, date);
+		hasCounty.SetHolder(countyHolder, date);
+		noCounty.SetHolder(otherHolder, date);
+		noCounty.SetGovernment("feudal_government", date);
+		noCounty.SetDeFactoLiege(hasCounty, date);
+		landless.SetHolder(landlessHolder, date);
+		generated.SetHolder(otherHolder, date);
+
+		titles.RemoveInvalidLandlessTitles(date);
+
+		Assert.True(titles.ContainsKey(county.Id));
+		Assert.True(titles.ContainsKey(hasCounty.Id));
+		Assert.Equal("county_holder", hasCounty.GetHolderId(date));
+		Assert.True(titles.ContainsKey(noCounty.Id));
+		Assert.Equal("0", noCounty.GetHolderId(date));
+		Assert.Null(noCounty.GetGovernment(date));
+		Assert.Null(noCounty.GetDeFactoLiege(date));
+		Assert.Single(noCounty.History.Fields["liege"].DateToEntriesDict);
+		Assert.True(titles.ContainsKey(landless.Id));
+		Assert.Equal("landless_holder", landless.GetHolderId(date));
+		Assert.False(titles.ContainsKey(generated.Id));
+	}
+
+	[Fact]
 	public void DeFactoLiegeChangeRemovesTitleFromVassalsOfPreviousLiege() {
 		var date = new Date(476, 1, 1);
 		var titles = new Title.LandedTitles();

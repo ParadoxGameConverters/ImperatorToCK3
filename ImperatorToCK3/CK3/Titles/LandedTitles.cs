@@ -1074,11 +1074,11 @@ internal sealed partial class Title {
 
 				// Check if the title has "landless = yes" attribute.
 				// If it does, it should be always kept.
-				var id = title.Id;
-				if (this[id].Landless) {
+				if (title.Landless) {
 					continue;
 				}
 
+				var id = title.Id;
 				if (title.IsCreatedFromImperator) {
 					removedGeneratedTitles.Add(id);
 					Remove(id);
@@ -1917,9 +1917,12 @@ internal sealed partial class Title {
 		/// <param name="date">Date in history for which we're getting the county holders</param>
 		/// <returns></returns>
 		private HashSet<string> GetCountyHolderIds(Date date) {
-			var countyHoldersCache = new HashSet<string>();
-			foreach (var county in this.Where(t => t.Rank == TitleRank.county && t.NobleFamily != true)) {
-				var holderId = county.GetHolderId(date);
+			var countyHoldersCache = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				if (title.Rank != TitleRank.county || title.NobleFamily == true) {
+					continue;
+				}
+				var holderId = title.GetHolderId(date);
 				if (holderId != "0") {
 					countyHoldersCache.Add(holderId);
 				}
@@ -1935,12 +1938,12 @@ internal sealed partial class Title {
 			var irProvsPerCounty = GetIRProvsPerCounty(ck3Provinces, counties);
 
 			foreach (var county in counties) {
-				if (IsCountyOutsideImperatorMap(county, irProvsPerCounty)) {
+				if (irProvsPerCounty[county.Id] == 0) {
 					// Don't change development for counties outside of Imperator map.
 					continue;
 				}
 
-				double dev = CalculateCountyDevelopment(county);
+				double dev = CalculateCountyDevelopment(county, ck3Provinces, irCivilizationWorth);
 
 				county.History.Fields.Remove("development_level");
 				county.History.AddFieldValue(date, "development_level", "change_development_level", (int)dev);
@@ -1949,52 +1952,49 @@ internal sealed partial class Title {
 			DistributeExcessDevelopment(date);
 
 			Logger.IncrementProgress();
-			return;
+		}
 
-			static bool IsCountyOutsideImperatorMap(Title county, IReadOnlyDictionary<string, int> irProvsPerCounty) {
-				return irProvsPerCounty[county.Id] == 0;
+		private static double CalculateCountyDevelopment(Title county, ProvinceCollection ck3Provinces, double irCivilizationWorth) {
+			double dev = 0;
+			int provsCount = 0;
+			foreach (ulong ck3ProvId in county.CountyProvinceIds) {
+				if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
+					Logger.Warn($"CK3 province {ck3ProvId} not found!");
+					continue;
+				}
+				var sourceProvinces = ck3Province.ImperatorProvinces;
+				if (sourceProvinces.Count == 0) {
+					continue;
+				}
+				++provsCount;
+
+				double sourceDevSum = 0;
+				foreach (var sourceProvince in sourceProvinces) {
+					sourceDevSum += sourceProvince.CivilizationValue;
+				}
+				dev += sourceDevSum / sourceProvinces.Count;
 			}
 
-			double CalculateCountyDevelopment(Title county) {
-				double dev = 0;
-				IEnumerable<ulong> countyProvinceIds = county.CountyProvinceIds;
-				int provsCount = 0;
-				foreach (var ck3ProvId in countyProvinceIds) {
-					if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
-						Logger.Warn($"CK3 province {ck3ProvId} not found!");
-						continue;
-					}
-					var sourceProvinces = ck3Province.ImperatorProvinces;
-					if (sourceProvinces.Count == 0) {
-						continue;
-					}
-					++provsCount;
-					
-					var devFromProvince = sourceProvinces.Average(srcProv => srcProv.CivilizationValue);
-					dev += devFromProvince;
-				}
-
-				dev = Math.Max(0, dev - Math.Sqrt(dev));
-				if (provsCount > 0) {
-					dev /= provsCount;
-				}
-				dev *= irCivilizationWorth;
-				return dev;
+			dev = Math.Max(0, dev - Math.Sqrt(dev));
+			if (provsCount > 0) {
+				dev /= provsCount;
 			}
+			dev *= irCivilizationWorth;
+			return dev;
 		}
 
 		private static Dictionary<string, int> GetIRProvsPerCounty(ProvinceCollection ck3Provinces, Title[] counties) {
-			Dictionary<string, int> irProvsPerCounty = [];
+			Dictionary<string, int> irProvsPerCounty = new(counties.Length, StringComparer.Ordinal);
+			var imperatorProvs = new HashSet<ulong>();
 			foreach (var county in counties) {
-				HashSet<ulong> imperatorProvs = [];
+				imperatorProvs.Clear();
 				foreach (ulong ck3ProvId in county.CountyProvinceIds) {
 					if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
 						Logger.Warn($"CK3 province {ck3ProvId} not found!");
 						continue;
 					}
 
-					var sourceProvinces = ck3Province.ImperatorProvinces;
-					foreach (var irProvince in sourceProvinces) {
+					foreach (var irProvince in ck3Province.ImperatorProvinces) {
 						imperatorProvs.Add(irProvince.Id);
 					}
 				}
@@ -2006,49 +2006,48 @@ internal sealed partial class Title {
 		}
 
 		private void DistributeExcessDevelopment(Date date) {
+			var deFactoVassalsByLiegeId = BuildDeFactoVassalsByLiegeId(date, out var titlesWithLiege);
 			var topRealms = this
-				.Where(t => t.Rank > TitleRank.county && t.GetHolderId(date) != "0" && t.GetDeFactoLiege(date) is null)
+				.Where(t => t.Rank > TitleRank.county && t.GetHolderId(date) != "0" && !titlesWithLiege.Contains(t.Id))
 				.ToArray();
 
 			// For every realm, get list of counties with over 100 development.
 			// Distribute the excess development to the realm's least developed counties.
 			foreach (var realm in topRealms) {
-				var realmCounties = realm.GetDeFactoVassalsAndBelow(date, "c").Values
-					.Select(c => new { County = c, Development = c.GetOwnOrInheritedDevelopmentLevel(date) })
-					.Where(c => c.Development.HasValue)
-					.Select(c => new { c.County, Development = c.Development!.Value })
+				var realmCounties = realm.GetDeFactoVassalsAndBelow("c", deFactoVassalsByLiegeId).Values
+					.Select(county => (County: county, Development: county.GetOwnOrInheritedDevelopmentLevel(date)))
+					.Where(county => county.Development.HasValue)
+					.Select(county => (county.County, Development: county.Development!.Value))
 					.ToArray();
 				var excessDevCounties = realmCounties
-					.Where(c => c.Development > 100)
-					.OrderByDescending(c => c.Development)
+					.Where(county => county.Development > 100)
+					.OrderByDescending(county => county.Development)
 					.ToArray();
 				if (excessDevCounties.Length == 0) {
 					continue;
 				}
 
 				var leastDevCounties = realmCounties
-					.Where(c => c.Development < 100)
-					.OrderBy(c => c.Development)
-					.Select(c => c.County)
+					.Where(county => county.Development < 100)
+					.OrderBy(county => county.Development)
 					.ToList();
 				if (leastDevCounties.Count == 0) {
 					continue;
 				}
-				
-				var excessDevSum = excessDevCounties.Sum(c => c.Development - 100);
+
+				var excessDevSum = excessDevCounties.Sum(county => county.Development - 100);
 				Logger.Debug($"Top realm {realm.Id} has {excessDevSum} excess development to distribute among {leastDevCounties.Count} counties.");
 
 				// Now that we've calculated the excess dev, we can cap the county dev at 100.
-				foreach (var excessDevCounty in excessDevCounties) {
-					excessDevCounty.County.SetDevelopmentLevel(100, date);
+				foreach (var (county, _) in excessDevCounties) {
+					county.SetDevelopmentLevel(100, date);
 				}
 
 				while (excessDevSum > 0 && leastDevCounties.Count > 0) {
 					var devPerCounty = excessDevSum / leastDevCounties.Count;
 					int i = 0;
 					while (i < leastDevCounties.Count) {
-						var county = leastDevCounties[i];
-						var currentDev = county.GetOwnOrInheritedDevelopmentLevel(date) ?? 0;
+						var (county, currentDev) = leastDevCounties[i];
 						var devToAdd = Math.Max(devPerCounty, 100 - currentDev);
 						var newDevValue = currentDev + devToAdd;
 
@@ -2057,11 +2056,35 @@ internal sealed partial class Title {
 						if (newDevValue >= 100) {
 							leastDevCounties.RemoveAt(i);
 						} else {
+							leastDevCounties[i] = (county, newDevValue);
 							++i;
 						}
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Groups direct de facto vassals by their resolved liege once, replacing repeated full scans
+		/// during development redistribution. Lists preserve collection order so traversal order and
+		/// tie-breaking stay unchanged.
+		/// </summary>
+		internal Dictionary<string, List<Title>> BuildDeFactoVassalsByLiegeId(Date date, out HashSet<string> titlesWithLiege) {
+			var vassalsByLiegeId = new Dictionary<string, List<Title>>(StringComparer.Ordinal);
+			titlesWithLiege = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				var liege = title.GetDeFactoLiege(date);
+				if (liege is null) {
+					continue;
+				}
+				titlesWithLiege.Add(title.Id);
+				if (!vassalsByLiegeId.TryGetValue(liege.Id, out var directVassals)) {
+					directVassals = [];
+					vassalsByLiegeId[liege.Id] = directVassals;
+				}
+				directVassals.Add(title);
+			}
+			return vassalsByLiegeId;
 		}
 	
 		/// <summary>
