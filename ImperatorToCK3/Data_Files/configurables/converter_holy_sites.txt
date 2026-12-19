@@ -626,7 +626,7 @@ komana = { #ma
 		men_at_arms_maintenance = -0.1
 	}
 }
-ibora = { #name, apparently khaldic? oops
+ibora = { #nane, apparently khaldic? oops
 	county = c_zela
 	faith_character_modifier = {
 		attacker_advantage = 5
