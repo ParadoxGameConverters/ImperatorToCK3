@@ -1126,6 +1126,34 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		return deFactoVassalsAndBelow;
 	}
 
+	internal Dictionary<string, Title> GetDeFactoVassalsAndBelow(
+		string rankFilter,
+		IReadOnlyDictionary<string, List<Title>> deFactoVassalsByLiegeId
+	) {
+		var rankFilterAsArray = rankFilter.ToCharArray();
+		var deFactoVassalsAndBelow = new Dictionary<string, Title>();
+		AddDeFactoVassalsAndBelow(this, rankFilterAsArray, deFactoVassalsByLiegeId, deFactoVassalsAndBelow);
+		return deFactoVassalsAndBelow;
+	}
+
+	private static void AddDeFactoVassalsAndBelow(
+		Title liege,
+		char[] rankFilterAsArray,
+		IReadOnlyDictionary<string, List<Title>> deFactoVassalsByLiegeId,
+		Dictionary<string, Title> deFactoVassalsAndBelow
+	) {
+		if (!deFactoVassalsByLiegeId.TryGetValue(liege.Id, out var directVassals)) {
+			return;
+		}
+
+		foreach (var vassal in directVassals) {
+			if (vassal.Id.IndexOfAny(rankFilterAsArray) == 0) {
+				deFactoVassalsAndBelow[vassal.Id] = vassal;
+			}
+			AddDeFactoVassalsAndBelow(vassal, rankFilterAsArray, deFactoVassalsByLiegeId, deFactoVassalsAndBelow);
+		}
+	}
+
 	[commonItems.Serialization.NonSerialized] public bool PlayerCountry { get; private set; }
 	[commonItems.Serialization.NonSerialized] public string Id { get; } // e.g. d_latium
 	[commonItems.Serialization.NonSerialized] public TitleRank Rank { get; private set; } = TitleRank.duchy;
@@ -1167,27 +1195,23 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		// Latest date (<= date) takes precedence.
 		// If multiple titles have the same date, lowest rank takes precedence.
 		// Consider all de jure lieges up to empire level.
-		var titlesToConsider = new List<Title> { this };
-		var currentLiege = DeJureLiege;
-		while (currentLiege is not null && currentLiege.Rank <= TitleRank.empire) {
-			titlesToConsider.Add(currentLiege);
-			currentLiege = currentLiege.DeJureLiege;
-		}
 		Date? bestDate = null;
 		Title? bestTitle = null;
-		foreach (var title in titlesToConsider) {
-			if (!title.History.Fields.TryGetValue("development_level", out var devField)) {
-				continue;
+		Title? currentTitle = this;
+		bool isFirstTitle = true;
+		while (currentTitle is not null && (isFirstTitle || currentTitle.Rank <= TitleRank.empire)) {
+			isFirstTitle = false;
+			if (currentTitle.History.Fields.TryGetValue("development_level", out var devField)) {
+				(Date? entryDate, object? value) = devField.GetLastEntryWithDate(date);
+				if (value is not null
+					&& (bestDate is null
+						|| (entryDate is not null && entryDate > bestDate)
+						|| (entryDate == bestDate && currentTitle.Rank < bestTitle?.Rank))) {
+					bestDate = entryDate;
+					bestTitle = currentTitle;
+				}
 			}
-			(Date? entryDate, object? value) = devField.GetLastEntryWithDate(date);
-			if (value is null) {
-				continue;
-			}
-
-			if (bestDate is null || (entryDate is not null && entryDate > bestDate) || (entryDate == bestDate && title.Rank < bestTitle?.Rank)) {
-				bestDate = entryDate;
-				bestTitle = title;
-			}
+			currentTitle = currentTitle.DeJureLiege;
 		}
 
 		return bestTitle?.GetDevelopmentLevel(bestDate ?? date);
@@ -1332,13 +1356,12 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 
 	public async Task OutputHistory(StreamWriter writer) {
 		var sb = new StringBuilder();
-		var content = PDXSerializer.Serialize(History, "\t");
-		if (string.IsNullOrWhiteSpace(content)) {
+		sb.Append(Id).AppendLine("={");
+		if (!History.AppendSerialized(sb, "\t", withBraces: false)) {
 			// doesn't need to be output
 			return;
 		}
-
-		sb.Append(Id).AppendLine("={").Append(content).AppendLine("}");
+		sb.AppendLine("}");
 		await writer.WriteAsync(sb);
 	}
 

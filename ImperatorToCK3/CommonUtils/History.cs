@@ -42,6 +42,16 @@ internal sealed class History : IPDXSerializable {
 
 	public string Serialize(string indent, bool withBraces) {
 		var sb = new StringBuilder();
+		AppendSerialized(sb, indent, withBraces);
+		return sb.ToString();
+	}
+
+	/// <summary>
+	/// Appends this history's serialized fields to an existing builder. Returns false when the
+	/// history has no serializable entries, so callers can avoid emitting empty blocks.
+	/// </summary>
+	internal bool AppendSerialized(StringBuilder sb, string indent, bool withBraces) {
+		int startLength = sb.Length;
 		foreach (IHistoryField field in Fields) {
 			var serializableEntries = field.InitialEntriesForSerialization;
 			foreach (var entry in serializableEntries) {
@@ -77,7 +87,7 @@ internal sealed class History : IPDXSerializable {
 			sb.Append(indent).AppendLine(PDXSerializer.Serialize(entriesByDate, indent, withBraces: false));
 		}
 
-		return sb.ToString();
+		return sb.Length != startLength;
 	}
 
 	public void RemoveHistoryPastDate(Date date) {
