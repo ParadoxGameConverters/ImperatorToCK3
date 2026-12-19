@@ -44,7 +44,7 @@ after_bookmark_date = {
 	34281
 	466517
 	
-	# Characters eferenced in events\dlc\fp2\fp2_el_cid_events.txt:
+	# Characters referenced in events\dlc\fp2\fp2_el_cid_events.txt:
 	107590 # El Cid
 	
 	# Characters referenced in events\dlc\fp3\fp3_struggle_events.txt:

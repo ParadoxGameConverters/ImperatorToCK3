@@ -337,7 +337,7 @@ internal sealed class World {
 		// Some of it will be overwritten, but not all.
 		Provinces.ImportVanillaProvinces(ModFS, MapData.ProvinceDefinitions, Religions, Cultures);
 
-		// Next we import Imperator provinces and translate them ontop a significant part of all imported provinces.
+		// Next we import Imperator provinces and translate them on top of a significant part of all imported provinces.
 		Provinces.ImportImperatorProvinces(impWorld, MapData, LandedTitles, cultureMapper, religionMapper, provinceMapper, CorrectedDate, config);
 		Provinces.LoadPrehistory();
 

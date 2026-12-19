@@ -27,7 +27,7 @@
 # link = { ck3=belgae @germ_cultures irProvince=1}
 # link = { ck3=delgae @germ_cultures irProvince=2}
 
-# Tanner918: "Modified some region defintions to better match the image provided for their breakdown, and also where it made sense changed the definitions to use Invictus/Terra-Indomita regions/areas to hopefully make it more compatible with CK3 mods since they are more likely to change their province map than Imperator mods are."
+# Tanner918: "Modified some region definitions to better match the image provided for their breakdown, and also where it made sense changed the definitions to use Invictus/Terra-Indomita regions/areas to hopefully make it more compatible with CK3 mods since they are more likely to change their province map than Imperator mods are."
 
 ## Approximate regions according to https://user-images.githubusercontent.com/24550392/107758425-23666f80-6d27-11eb-9e96-9fdf79aa9dc9.png
 ## A:
