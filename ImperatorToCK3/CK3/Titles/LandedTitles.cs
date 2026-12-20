@@ -40,16 +40,23 @@ internal sealed partial class Title {
 	// Since titles are nested according to hierarchy we do this recursively.
 	internal sealed class LandedTitles : TitleCollection {
 		public Dictionary<string, object> Variables { get; } = [];
+		internal TitleTypeCollection TitleTypes { get; } = new();
 
-		public IEnumerable<Title> Counties => this.Where(t => t.Rank == TitleRank.county);
 		public FrozenSet<ulong> CapitalBaronyProvinceIds => field ??= this
 			.Where(t => t.CapitalBaronyProvinceId.HasValue)
 			.Select(t => t.CapitalBaronyProvinceId!.Value)
 			.ToFrozenSet();
 		private Dictionary<ulong, Title>? countyByProvinceId;
 
+		private readonly System.Threading.Lock cacheLock = new();
+		private FrozenDictionary<string, ImmutableArray<Title>>? titlesByType;
+		private ImmutableArray<Title>[]? titlesByRank;
+		private int cachedTitleCount = -1;
+
 		public void LoadTitles(ModFilesystem ck3ModFS, CK3LocDB ck3LocDB, ColorFactory colorFactory) {
 			Logger.Info("Loading landed titles...");
+
+			TitleTypes.LoadFrom(ck3ModFS);
 
 			var parser = new Parser(implicitVariableHandling: false);
 			RegisterKeys(parser, colorFactory);
@@ -63,6 +70,86 @@ internal sealed partial class Title {
 			CleanUpTitlesHavingInvalidCapitalCounties();
 
 			Logger.IncrementProgress();
+		}
+
+		public ImmutableArray<Title> Counties => GetTitlesOfRank(TitleRank.county);
+		public ImmutableArray<Title> Baronies => GetTitlesOfRank(TitleRank.barony);
+		public ImmutableArray<Title> Duchies => GetTitlesOfRank(TitleRank.duchy);
+		public ImmutableArray<Title> Kingdoms => GetTitlesOfRank(TitleRank.kingdom);
+		public ImmutableArray<Title> Empires => GetTitlesOfRank(TitleRank.empire);
+		public ImmutableArray<Title> Hegemonies => GetTitlesOfRank(TitleRank.hegemony);
+
+		public ImmutableArray<Title> GetTitlesOfRank(TitleRank rank) {
+			return GetTitlesByRank()[(int)rank];
+		}
+
+		public ImmutableArray<Title> GetTitlesOfType(string typeId) {
+			if (string.IsNullOrEmpty(typeId)) {
+				return [];
+			}
+			return GetTitlesByType().TryGetValue(typeId, out var titles) ? titles : [];
+		}
+
+		public ImmutableArray<Title> DefaultStaticTitles => GetTitlesOfType(TitleTypeCollection.DefaultStaticId);
+		public ImmutableArray<Title> DefaultDynamicTitles => GetTitlesOfType(TitleTypeCollection.DefaultDynamicId);
+		public ImmutableArray<Title> MercenaryCompanies => GetTitlesOfType(TitleTypeCollection.MercenaryCompanyId);
+		public ImmutableArray<Title> HolyOrders => GetTitlesOfType(TitleTypeCollection.HolyOrderId);
+		public ImmutableArray<Title> LandlessAdventurers => GetTitlesOfType(TitleTypeCollection.LandlessAdventurerId);
+		public ImmutableArray<Title> NobleFamilies => GetTitlesOfType(TitleTypeCollection.NobleFamilyId);
+
+		internal void InvalidateCaches() {
+			lock (cacheLock) {
+				titlesByType = null;
+				titlesByRank = null;
+				cachedTitleCount = -1;
+			}
+		}
+
+		private FrozenDictionary<string, ImmutableArray<Title>> GetTitlesByType() {
+			lock (cacheLock) {
+				if (titlesByType is not null && cachedTitleCount == Count) {
+					return titlesByType;
+				}
+
+				var builders = new Dictionary<string, ImmutableArray<Title>.Builder>(StringComparer.Ordinal);
+				foreach (var title in this) {
+					if (!builders.TryGetValue(title.Type, out var builder)) {
+						builder = ImmutableArray.CreateBuilder<Title>();
+						builders[title.Type] = builder;
+					}
+					builder.Add(title);
+				}
+				titlesByType = builders.ToFrozenDictionary(
+					pair => pair.Key,
+					pair => pair.Value.ToImmutable(),
+					StringComparer.Ordinal
+				);
+				cachedTitleCount = Count;
+				return titlesByType;
+			}
+		}
+
+		private ImmutableArray<Title>[] GetTitlesByRank() {
+			lock (cacheLock) {
+				if (titlesByRank is not null && cachedTitleCount == Count) {
+					return titlesByRank;
+				}
+
+				var builders = new ImmutableArray<Title>.Builder[Enum.GetValues<TitleRank>().Length];
+				for (int i = 0; i < builders.Length; i++) {
+					builders[i] = ImmutableArray.CreateBuilder<Title>();
+				}
+				foreach (var title in this) {
+					builders[(int)title.Rank].Add(title);
+				}
+				var snapshot = new ImmutableArray<Title>[builders.Length];
+				for (int i = 0; i < builders.Length; i++) {
+					snapshot[i] = builders[i].ToImmutable();
+				}
+				titlesByRank = snapshot;
+				cachedTitleCount = Count;
+				return titlesByRank;
+			}
 		}
 
 		private void MakeSureEveryCountyHasAnAdjective(CK3LocDB ck3LocDB) {
@@ -103,7 +190,8 @@ internal sealed partial class Title {
 		private void CleanUpTitlesHavingInvalidCapitalCounties() {
 			// Cleanup for titles having invalid capital counties.
 			var validTitleIds = this.Select(t => t.Id).ToFrozenSet();
-			var placeholderCountyId = validTitleIds.Order().FirstOrDefault(t => t.StartsWith("c_"));
+			var placeholderCountyId = validTitleIds.Order(StringComparer.Ordinal).FirstOrDefault(t =>
+				t.StartsWith("c_", StringComparison.Ordinal) || t.StartsWith("x_c_", StringComparison.Ordinal));
 			if (placeholderCountyId is null) {
 				Logger.Warn("No county title found to use as placeholder capital!");
 				return;
@@ -222,7 +310,39 @@ internal sealed partial class Title {
 
 			var newTitle = new Title(this, id);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
+		}
+
+		public override void Add(Title obj) {
+			base.Add(obj);
+			InvalidateCaches();
+		}
+
+		public override void AddOrReplace(Title obj) {
+			base.AddOrReplace(obj);
+			InvalidateCaches();
+		}
+
+		public override bool TryAdd(Title obj) {
+			var added = base.TryAdd(obj);
+			if (added) {
+				InvalidateCaches();
+			}
+			return added;
+		}
+
+		public new void Clear() {
+			base.Clear();
+			InvalidateCaches();
+		}
+
+		public new int RemoveAll(Func<Title, bool> predicate) {
+			var removedCount = base.RemoveAll(predicate);
+			if (removedCount > 0) {
+				InvalidateCaches();
+			}
+			return removedCount;
 		}
 
 		internal Title Add(
@@ -266,6 +386,7 @@ internal sealed partial class Title {
 				enabledCK3Dlcs
 			);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
 		}
 
@@ -298,6 +419,7 @@ internal sealed partial class Title {
 				config
 			);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
 		}
 		public override void Remove(string titleId) {
@@ -310,7 +432,9 @@ internal sealed partial class Title {
 				}
 			}
 
-			dict.Remove(titleId);
+			if (dict.Remove(titleId)) {
+				InvalidateCaches();
+			}
 		}
 
 		private void RemoveTitleFromDeFactoRelationships(Title titleToErase) {
@@ -466,7 +590,13 @@ internal sealed partial class Title {
 						return false;
 					}
 
-					char rankChar = valueStr[0];
+					var rankId = Title.StripDynamicPrefix(valueStr);
+					if (rankId.Length == 0) {
+						Logger.Warn($"Removing invalid rank liege entry from {title.Id}: {valueStr}");
+						return true;
+					}
+
+					char rankChar = rankId[0];
 					if (!validRankChars.Contains(rankChar)) {
 						Logger.Warn($"Removing invalid rank liege entry from {title.Id}: {valueStr}");
 						return true;

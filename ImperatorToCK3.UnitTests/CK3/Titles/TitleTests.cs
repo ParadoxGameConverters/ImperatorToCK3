@@ -52,6 +52,7 @@ public class TitleTests {
 		private CountryCollection imperatorCountries = new();
 		private LocDB locDB = new("english");
 		private readonly Title.LandedTitles landedTitles = new();
+		internal Title.LandedTitles LandedTitles => landedTitles;
 		private ProvinceMapper provinceMapper = new();
 		private CoaMapper coaMapper = new(irModFS);
 		private TagTitleMapper tagTitleMapper = new(
@@ -641,6 +642,9 @@ public class TitleTests {
 			.WithCountry(country)
 			.BuildFromTag();
 		Assert.Equal("d_IRTOCK3_HRE", title.Id);
+		Assert.Equal(TitleTypeCollection.DefaultStaticId, title.Type);
+		Assert.False(title.Landless);
+		Assert.Contains(title, builder.LandedTitles.DefaultStaticTitles);
 	}
 
 	[Fact]
