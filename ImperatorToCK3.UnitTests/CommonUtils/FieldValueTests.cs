@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using commonItems.Collections;
 using ImperatorToCK3.CommonUtils;
 using Xunit;
@@ -15,7 +15,7 @@ public class FieldValueTests {
 
 		field.Add("value");
 
-		Assert.Contains("value", (IEnumerable<string>)set);
+		Assert.Contains("value", set.AsEnumerable());
 	}
 
 	[Fact]
@@ -25,7 +25,7 @@ public class FieldValueTests {
 
 		field.Remove("value");
 
-		Assert.DoesNotContain("value", (IEnumerable<string>)set);
+		Assert.DoesNotContain("value", set.AsEnumerable());
 	}
 
 	[Fact]

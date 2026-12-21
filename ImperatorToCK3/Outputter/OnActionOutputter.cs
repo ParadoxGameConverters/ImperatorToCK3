@@ -33,11 +33,8 @@ internal static class OnActionOutputter {
 			                            		trigger_event = irtock3_hidden_events.0001
 			                            	}
 			                            """);
-		}
-
-		if (config.LegionConversion == LegionConversion.MenAtArms) {
 			sb.AppendLine("\t\tset_global_variable = IRToCK3_create_maa_flag");
-        }
+		}
 
 		if (config.FallenEagleEnabled) {
 			AddFallenEagleSpecificEffects(sb);

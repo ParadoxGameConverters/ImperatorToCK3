@@ -29,6 +29,7 @@ using War = ImperatorToCK3.CK3.Wars.War;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -150,7 +151,7 @@ public class WarsOutputterTests {
 			Assert.Null(warWithoutCB.CasusBelli);
 			Assert.Equal("char_a", warWithCB.Attackers[0]);
 			Assert.Equal("char_b", warWithCB.Defenders[0]);
-			Assert.Contains("d_IRTOCK3_BRU", (IEnumerable<string>)warWithCB.TargetedTitles); // capital county fallback
+			Assert.Contains("d_IRTOCK3_BRU", warWithCB.TargetedTitles.AsEnumerable()); // capital county fallback
 			Assert.Equal(new Date(2, 1, 1), warWithoutCB.StartDate);
 
 			await WarsOutputter.OutputWars(tempDir, [warWithCB, warWithoutCB]);
