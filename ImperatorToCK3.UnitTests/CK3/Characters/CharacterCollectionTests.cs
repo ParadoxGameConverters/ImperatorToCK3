@@ -420,6 +420,46 @@ public class CharacterCollectionTests {
 	}
 
 	[Fact]
+	public void DistributeCountriesGoldSkipsVassalTitlesThatAreLandlessByType() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var config = new Configuration {
+			CK3BookmarkDate = bookmarkDate,
+			ImperatorCurrencyRate = 1f
+		};
+
+		var titles = new Title.LandedTitles();
+		var countryTitle = titles.Add("e_test_country");
+		var ordinaryVassalTitle = titles.Add("d_ordinary_vassal");
+		var landlessByTypeVassalTitle = titles.Add("d_laamp_wandering_band");
+		Assert.True(landlessByTypeVassalTitle.Landless);
+
+		var imperatorCountry = new Country(589);
+		SetPrivateProperty(imperatorCountry, nameof(Country.Currencies), new CountryCurrencies(new BufferedReader("gold=60")));
+		SetPrivateProperty(countryTitle, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		var characters = new CharacterCollection();
+		var ruler = new Character("ruler", "Ruler", new Date(800, 1, 1), characters);
+		var ordinaryVassal = new Character("ordinary_vassal", "Ordinary", new Date(800, 1, 1), characters);
+		var landlessVassal = new Character("landless_vassal", "Landless", new Date(800, 1, 1), characters);
+		characters.Add(ruler);
+		characters.Add(ordinaryVassal);
+		characters.Add(landlessVassal);
+
+		countryTitle.SetHolder(ruler, bookmarkDate);
+		ordinaryVassalTitle.SetHolder(ordinaryVassal, bookmarkDate);
+		ordinaryVassalTitle.SetDeFactoLiege(countryTitle, bookmarkDate);
+		landlessByTypeVassalTitle.SetHolder(landlessVassal, bookmarkDate);
+		landlessByTypeVassalTitle.SetDeFactoLiege(countryTitle, bookmarkDate);
+
+		characters.DistributeCountriesGold(titles, config);
+
+		// 60 gold split between the ruler (weight 2) and one eligible vassal (weight 1).
+		Assert.Equal(40f, ruler.Gold);
+		Assert.Equal(20f, ordinaryVassal.Gold);
+		Assert.Null(landlessVassal.Gold);
+	}
+
+	[Fact]
 	public void ImperatorCharacterNamesCanBeOverriddenByConfigurable() {
 		Date ck3BookmarkDate = new(867, 1, 1);
 		var configuration = new Configuration { CK3BookmarkDate = ck3BookmarkDate };

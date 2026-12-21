@@ -493,9 +493,37 @@ public class FaithTests {
 		Assert.Equal(["site3"], faithData.EminentHolySiteIds);
 		Assert.Equal(["tenet_a", "tenet_b", "doctrine_a"], faithData.DoctrineIds);
 		Assert.Contains("tenet_selection_pair", faithData.Attributes.Select(pair => pair.Key));
+		Assert.Single(faithData.TenetSelectionPairs);
+		var selectionPair = faithData.TenetSelectionPairs[0];
+		Assert.Equal("some_dlc", selectionPair.RequiresDlcFlag);
+		Assert.Equal("tenet_c", selectionPair.Tenet);
+		Assert.Equal("tenet_d", selectionPair.FallbackTenet);
 		Assert.Contains("Key", faithData.Localization.Keys);
 		Assert.Equal("my_icon", faithData.DetailsAttributes["icon"].ToString());
 		Assert.Equal("my_reformed_icon", faithData.DetailsAttributes["reformed_icon"].ToString());
+	}
+
+	[Fact]
+	public void TenetSelectionPairsAreParsedWithAndWithoutFallback() {
+		var parser = new FaithDataParser(new ColorFactory());
+		var faithData = parser.Parse(new BufferedReader("""
+			{
+				faith_details = { religion = test_religion }
+				tenet_selection_pair = {
+					requires_dlc_flag = dlc_one
+					tenet = tenet_one
+					fallback_tenet = tenet_fallback
+				}
+				tenet_selection_pair = {
+					tenet = tenet_two
+				}
+			}
+			"""));
+
+		Assert.Equal(2, faithData.TenetSelectionPairs.Count);
+		Assert.Equal(new TenetSelectionPair("dlc_one", "tenet_one", "tenet_fallback"), faithData.TenetSelectionPairs[0]);
+		Assert.Equal(new TenetSelectionPair(null, "tenet_two", null), faithData.TenetSelectionPairs[1]);
+		Assert.Equal(2, faithData.Attributes.Count(pair => pair.Key == "tenet_selection_pair"));
 	}
 
 	[Fact]

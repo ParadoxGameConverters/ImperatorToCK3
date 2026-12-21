@@ -4,7 +4,9 @@ using commonItems.Colors;
 using commonItems.Mods;
 using AwesomeAssertions;
 using DotLiquid;
+using ImperatorToCK3.CK3.Characters;
 using ImperatorToCK3.CK3.Provinces;
+using ImperatorToCK3.CK3.Cultures;
 using ImperatorToCK3.CK3.Religions;
 using ImperatorToCK3.CK3.Titles;
 using ImperatorToCK3.CommonUtils;
@@ -409,6 +411,55 @@ public class ReligionCollectionTests {
 	}
 
 	[Fact]
+	public void ConverterFaithTenetSelectionPairsAreCopiedToGeneratedMainlineRites() {
+		var tempFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".liquid");
+		try {
+			File.WriteAllText(tempFile, """
+				converted_faith = {
+					tenet_selection_pair = {
+						requires_dlc_flag = some_dlc
+						tenet = tenet_a
+						fallback_tenet = tenet_b
+					}
+					tenet_selection_pair = {
+						tenet = tenet_c
+					}
+					faith_details = {
+						religion = religion_a
+						color = rgb { 10 20 30 }
+					}
+					tenets = { tenet_test }
+					doctrines = { doctrine_a1 }
+				}
+				""");
+
+			var religions = new ReligionCollection(new Title.LandedTitles());
+			religions.LoadReligions(ck3ModFS, colorFactory);
+			religions.LoadConverterFaiths(tempFile, colorFactory, liquidVariables: new Hash());
+
+			var faith = religions.GetFaith("converted_faith");
+			Assert.NotNull(faith);
+			faith.TenetSelectionPairs.Should().Equal(
+				new TenetSelectionPair("some_dlc", "tenet_a", "tenet_b"),
+				new TenetSelectionPair(null, "tenet_c", null)
+			);
+			Assert.True(religions.Rites.ContainsKey("converted_faith"));
+			var rite = religions.Rites["converted_faith"];
+			rite.TenetSelectionPairs.Should().Equal(faith.TenetSelectionPairs);
+
+			var serializedRite = rite.Serialize(indent: "", withBraces: true);
+			serializedRite.Should().ContainAll(
+				"requires_dlc_flag = some_dlc",
+				"tenet = tenet_a",
+				"fallback_tenet = tenet_b",
+				"tenet = tenet_c"
+			);
+		} finally {
+			File.Delete(tempFile);
+		}
+	}
+
+	[Fact]
 	public void ConverterRitesAreLoaded() {
 		var tempFile = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".liquid");
 		try {
@@ -749,6 +800,44 @@ public class ReligionCollectionTests {
 
 		religions.HolySites.ContainsKey("IRtoCK3_b_barony1_ck3Faith").Should().BeTrue();
 		religions.HolySites.ContainsKey("IRtoCK3_b_barony2_ck3Faith").Should().BeFalse();
+	}
+
+	[Fact]
+	public void GenerateMissingReligiousHeads_SkipsChristianityWhenItDoesNotExistInImperator() {
+		var titles = new Title.LandedTitles();
+		var papalStates = titles.Add("k_papal_state");
+		var religions = new ReligionCollection(titles);
+		var christianity = new Religion("christianity_religion", new BufferedReader("{}"), religions);
+		religions.AddOrReplace(christianity);
+		var group = new DoctrineGroup("doctrine_head_of_faith", new BufferedReader(""));
+		group.AddDoctrineId("doctrine_spiritual_head");
+		religions.DoctrineGroups.AddOrReplace(group);
+		var faith = new Faith("catholic", new FaithData {
+			ReligionId = "christianity_religion",
+			HeadOfRiteTitleId = "k_papal_state",
+			HolySiteIds = ["rome"]
+		}, christianity);
+		faith.DoctrineIds.Add("doctrine_spiritual_head");
+		christianity.Faiths.AddOrReplace(faith);
+
+		var characters = new CharacterCollection();
+		var believer = new Character("believer", "Believer", new Date(800, 1, 1), characters);
+		believer.SetFaithId("catholic", date: null);
+		characters.Add(believer);
+
+		var provinces = new ProvinceCollection();
+		var province = new Province(1);
+		province.SetFaithId("catholic", date: null);
+		provinces.Add(province);
+
+		var cultures = new CultureCollection(colorFactory, new PillarCollection(colorFactory, []), []);
+		var date = new Date(867, 1, 1);
+
+		religions.GenerateMissingReligiousHeads(
+			titles, characters, provinces, cultures, date, christianityExists: false);
+
+		Assert.Equal("0", papalStates.GetHolderId(date));
+		Assert.DoesNotContain(characters, c => c.Id.StartsWith("IRToCK3_head_of_faith_", StringComparison.Ordinal));
 	}
 
 	private (ReligionCollection religions, Faith faith) CreateHolySiteTestReligions(Title.LandedTitles titles) {

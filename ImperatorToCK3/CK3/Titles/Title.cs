@@ -44,6 +44,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		this.parentCollection = parentCollection;
 		Id = id;
 		SetRank();
+		SetTypeFromId();
 	}
 
 	private Title(LandedTitles parentCollection,
@@ -70,6 +71,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		this.parentCollection = parentCollection;
 		Id = DetermineId(country, dependency, imperatorCountries, tagTitleMapper, irLocDB, ck3LocDB);
 		SetRank();
+		SetTypeFromId();
 		InitializeFromTag(
 			country,
 			dependency,
@@ -124,6 +126,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		this.parentCollection = parentCollection;
 		Id = id;
 		SetRank();
+		SetTypeFromId();
 		InitializeFromGovernorship(
 			governorship,
 			country,
@@ -145,6 +148,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 
 		Id = overrideTitle.Id;
 		SetRank();
+		SetTypeFromId();
 
 		if (baseTitle is not null) {
 			if (baseTitle.Id != overrideTitle.Id) {
@@ -171,6 +175,15 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 				vassal.DeJureLiege = this;
 			}
 		}
+
+		// An explicitly declared type wins over the type inferred from the title ID.
+		if (overrideTitle.explicitType is not null) {
+			SetTypeInternal(overrideTitle.Type, overrideTitle.explicitType);
+		} else if (baseTitle?.explicitType is not null) {
+			SetTypeInternal(baseTitle.Type, baseTitle.explicitType);
+		}
+		landlessOverride = overrideTitle.landlessOverride ?? baseTitle?.landlessOverride;
+		nobleFamilyOverride = overrideTitle.nobleFamilyOverride ?? baseTitle?.nobleFamilyOverride;
 
 		DeJureLiege = overrideTitle.DeJureLiege;
 
@@ -1084,14 +1097,14 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		Dictionary<string, Title> deJureVassalsAndBelow = new();
 		foreach (var vassalTitle in DeJureVassals) {
 			// add the direct part
-			if (vassalTitle.Id.IndexOfAny(rankFilterAsArray) == 0) {
+			if (MatchesRankFilter(vassalTitle.Id, rankFilterAsArray)) {
 				deJureVassalsAndBelow[vassalTitle.Id] = vassalTitle;
 			}
 
 			// add the "below" part (recursive)
 			var belowTitles = vassalTitle.GetDeJureVassalsAndBelow(rankFilter);
 			foreach (var (belowTitleName, belowTitle) in belowTitles) {
-				if (belowTitleName.IndexOfAny(rankFilterAsArray) == 0) {
+				if (MatchesRankFilter(belowTitleName, rankFilterAsArray)) {
 					deJureVassalsAndBelow[belowTitleName] = belowTitle;
 				}
 			}
@@ -1111,14 +1124,14 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		Dictionary<string, Title> deFactoVassalsAndBelow = new();
 		foreach (var (vassalTitleName, vassalTitle) in GetDeFactoVassals(date)) {
 			// add the direct part
-			if (vassalTitleName.IndexOfAny(rankFilterAsArray) == 0) {
+			if (MatchesRankFilter(vassalTitleName, rankFilterAsArray)) {
 				deFactoVassalsAndBelow[vassalTitleName] = vassalTitle;
 			}
 
 			// add the "below" part (recursive)
 			var belowTitles = vassalTitle.GetDeFactoVassalsAndBelow(date, rankFilter);
 			foreach (var (belowTitleName, belowTitle) in belowTitles) {
-				if (belowTitleName.IndexOfAny(rankFilterAsArray) == 0) {
+				if (MatchesRankFilter(belowTitleName, rankFilterAsArray)) {
 					deFactoVassalsAndBelow[belowTitleName] = belowTitle;
 				}
 			}
@@ -1147,17 +1160,33 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		}
 
 		foreach (var vassal in directVassals) {
-			if (vassal.Id.IndexOfAny(rankFilterAsArray) == 0) {
+			if (MatchesRankFilter(vassal.Id, rankFilterAsArray)) {
 				deFactoVassalsAndBelow[vassal.Id] = vassal;
 			}
 			AddDeFactoVassalsAndBelow(vassal, rankFilterAsArray, deFactoVassalsByLiegeId, deFactoVassalsAndBelow);
 		}
 	}
 
+	private static bool MatchesRankFilter(string titleId, char[] rankFilterAsArray) {
+		var rankId = StripDynamicPrefix(titleId);
+		return rankId.Length > 0 && rankId.IndexOfAny(rankFilterAsArray) == 0;
+	}
+
+	internal static string StripDynamicPrefix(string titleId) {
+		return titleId.StartsWith("x_", StringComparison.Ordinal) ? titleId[2..] : titleId;
+	}
+
 	[commonItems.Serialization.NonSerialized] public bool PlayerCountry { get; private set; }
 	[commonItems.Serialization.NonSerialized] public string Id { get; } // e.g. d_latium
+	[commonItems.Serialization.NonSerialized] public string Type { get; private set; } = string.Empty;
 	[commonItems.Serialization.NonSerialized] public TitleRank Rank { get; private set; } = TitleRank.duchy;
-	[SerializedName("landless")] public bool Landless { get; private set; } = false;
+	private string? explicitType;
+	[commonItems.Serialization.NonSerialized] public string? ExplicitType => explicitType;
+	private bool? landlessOverride;
+	[SerializedName("landless")] public bool Landless {
+		get => landlessOverride ?? parentCollection.TitleTypes.GetDefinition(Type)?.Landless ?? false;
+		private set => landlessOverride = value;
+	}
 	[SerializedName("require_landless")] public bool? RequireLandless { get; private set; }
 	[SerializedName("definite_form")] public bool HasDefiniteForm { get; private set; } = false;
 
@@ -1172,7 +1201,11 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	[SerializedName("destroy_if_invalid_heir")] public bool? DestroyIfInvalidHeir { get; set; }
 	[SerializedName("destroy_on_succession")] public bool? DestroyOnSuccession { get; set; }
 	[SerializedName("no_automatic_claims")] public bool? NoAutomaticClaims { get; set; }
-	[SerializedName("noble_family")] public bool? NobleFamily { get; set; }
+	private bool? nobleFamilyOverride;
+	[SerializedName("noble_family")] public bool? NobleFamily {
+		get => nobleFamilyOverride ?? parentCollection.TitleTypes.GetDefinition(Type)?.NobleFamily;
+		set => nobleFamilyOverride = value;
+	}
 	[SerializedName("always_follows_primary_heir")] public bool? AlwaysFollowsPrimaryHeir { get; set; }
 	[SerializedName("de_jure_drift_disabled")] public bool? DeJureDriftDisabled { get; set; }
 	[SerializedName("can_be_named_after_dynasty")] public bool? CanBeNamedAfterDynasty { get; set; }
@@ -1189,7 +1222,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	[SerializedName("posthumous_regnal_female_names")] public StringOfItem? PosthumousRegnalFemaleNames { get; private set; }
 	[SerializedName("personal_relation_entry")] public StringOfItem? PersonalRelationEntry { get; private set; }
 	[SerializedName("personal_relation_vassal")] public StringOfItem? PersonalRelationVassal { get; private set; }
-	[SerializedName("disable_regnal_numbers")] public bool? DisableRegnalNumbers { get; set; }
+	[SerializedName("disable_regnal_numbers")] public string? DisableRegnalNumbers { get; set; }
 
 	public int? GetOwnOrInheritedDevelopmentLevel(Date date) {
 		// Latest date (<= date) takes precedence.
@@ -1241,6 +1274,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 
 	private void RegisterKeys(Parser parser, ColorFactory colorFactory) {
 		parser.RegisterRegex(Regexes.TitleId, LoadTitlesUnderTitle(colorFactory));
+		parser.RegisterKeyword("type", reader => SetExplicitType(reader.GetString()));
 		parser.RegisterKeyword("definite_form", reader => HasDefiniteForm = reader.GetBool());
 		parser.RegisterKeyword("ruler_uses_title_name", reader => RulerUsesTitleName = reader.GetBool());
 		parser.RegisterKeyword("landless", reader => Landless = reader.GetBool());
@@ -1272,7 +1306,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		parser.RegisterKeyword("posthumous_regnal_female_names", reader => PosthumousRegnalFemaleNames = reader.GetStringOfItem());
 		parser.RegisterKeyword("personal_relation_entry", reader => PersonalRelationEntry = reader.GetStringOfItem());
 		parser.RegisterKeyword("personal_relation_vassal", reader => PersonalRelationVassal = reader.GetStringOfItem());
-		parser.RegisterKeyword("disable_regnal_numbers", reader => DisableRegnalNumbers = reader.GetBool());
+		parser.RegisterKeyword("disable_regnal_numbers", reader => DisableRegnalNumbers = reader.GetString());
 
 		parser.RegisterRegex(CommonRegexes.Catchall, (reader, token) => {
 			IgnoredTokens.Add(token);
@@ -1348,10 +1382,38 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		History.Fields.Remove("liege");
 	}
 
+	/// <summary>
+	/// Clears all history that would set up a religious title holder, government, liege,
+	/// title-specific effects, or clerical region association.
+	/// </summary>
+	internal void ClearReligiousTitleHistory() {
+		ClearHolderSpecificHistory();
+		History.Fields.Remove("effects");
+		History.Fields.Remove("clerical_region");
+	}
+
 	[commonItems.Serialization.NonSerialized] public History History { get; } = new();
 
 	private void SetRank() {
 		Rank = GetRankForId(Id);
+	}
+
+	private void SetTypeFromId() {
+		Type = parentCollection.TitleTypes.GetTypeForId(Id);
+	}
+
+	private void SetExplicitType(string typeId) {
+		explicitType = typeId;
+		if (Type == typeId) {
+			return;
+		}
+		Type = typeId;
+		parentCollection.InvalidateCaches();
+	}
+
+	private void SetTypeInternal(string typeId, string? explicitTypeId) {
+		Type = typeId;
+		explicitType = explicitTypeId;
 	}
 
 	public async Task OutputHistory(StreamWriter writer) {
@@ -1521,7 +1583,11 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	}
 
 	public static TitleRank GetRankForId(string titleId) {
-		var firstChar = titleId[0];
+		var rankId = StripDynamicPrefix(titleId);
+		if (rankId.Length == 0) {
+			throw new FormatException($"Title {titleId}: unknown rank!");
+		}
+		var firstChar = rankId[0];
 		return firstChar switch {
 			'b' => TitleRank.barony,
 			'c' => TitleRank.county,

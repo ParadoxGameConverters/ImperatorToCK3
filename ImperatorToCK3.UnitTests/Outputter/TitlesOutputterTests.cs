@@ -147,6 +147,76 @@ public class TitlesOutputterTests {
 	}
 
 	[Fact]
+	public async Task TitleTypesAreNotOutputtedButEffectiveFlagsAre() {
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(
+			new BufferedReader("""
+				d_knights_templar = { type = title_type_holy_order }
+				c_nf_yamato = {}
+				d_custom_republic = { type = title_type_republic }
+				c_ordinary = {}
+				"""),
+			new commonItems.Colors.ColorFactory()
+		);
+
+		var outputModPath = Path.Combine(
+			Path.GetTempPath(), "ImperatorToCK3_UnitTests", "TitlesOutputter", Guid.NewGuid().ToString("N"));
+		try {
+			SystemUtils.TryCreateFolder(Path.Combine(outputModPath, "history", "titles"));
+			var landedTitlesPath = Path.Combine(outputModPath, "common", "landed_titles", "00_landed_titles.txt");
+			SystemUtils.TryCreateFolder(CommonFunctions.GetPath(landedTitlesPath));
+
+			await TitlesOutputter.OutputTitles(outputModPath, titles);
+
+			var text = TextTestUtils.NormalizeNewlines(
+				await File.ReadAllTextAsync(landedTitlesPath, TestContext.Current.CancellationToken));
+
+			// Neither inferred types nor explicit type declarations are emitted.
+			Assert.DoesNotContain("title_type_", text);
+			Assert.DoesNotContain("type =", text);
+
+			// Effective flags derived from the type are output so the game sees the same title properties.
+			Assert.Contains(TextTestUtils.NormalizeNewlines("""
+				d_knights_templar = {
+					landless = yes
+					definite_form = no
+					ruler_uses_title_name = no
+				}
+				"""), text);
+			Assert.Contains(TextTestUtils.NormalizeNewlines("""
+				c_nf_yamato = {
+					landless = yes
+					definite_form = no
+					ruler_uses_title_name = no
+					noble_family = yes
+				}
+				"""), text);
+			Assert.Contains(TextTestUtils.NormalizeNewlines("""
+				d_custom_republic = {
+					landless = no
+					definite_form = no
+					ruler_uses_title_name = no
+				}
+				"""), text);
+			Assert.Contains(TextTestUtils.NormalizeNewlines("""
+				c_ordinary = {
+					landless = no
+					definite_form = no
+					ruler_uses_title_name = no
+				}
+				"""), text);
+		} finally {
+			try {
+				if (Directory.Exists(outputModPath)) {
+					Directory.Delete(outputModPath, recursive: true);
+				}
+			} catch {
+				// Best-effort cleanup only.
+			}
+		}
+	}
+
+	[Fact]
 	public async Task LandedTitlesAreOutputInIdOrderRegardlessOfInsertionOrder() {
 		static async Task<string> OutputLandedTitles(IReadOnlyList<string> addOrder) {
 			var titles = new Title.LandedTitles();
