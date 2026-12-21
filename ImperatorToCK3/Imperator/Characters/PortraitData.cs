@@ -41,8 +41,11 @@ internal sealed class PortraitData {
 
 			// Add padding to make length a multiple of 4 if needed.
 			var mod = sanitized.Length % 4;
-			if (mod == 2) sanitized += "==";
-			else if (mod == 3) sanitized += "=";
+			if (mod == 2) {
+				sanitized += "==";
+			} else if (mod == 3) {
+				sanitized += "=";
+			}
 
 			try {
 				decodedDnaStr = Convert.FromBase64String(sanitized);
