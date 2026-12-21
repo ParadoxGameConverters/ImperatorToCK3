@@ -1222,7 +1222,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	[SerializedName("posthumous_regnal_female_names")] public StringOfItem? PosthumousRegnalFemaleNames { get; private set; }
 	[SerializedName("personal_relation_entry")] public StringOfItem? PersonalRelationEntry { get; private set; }
 	[SerializedName("personal_relation_vassal")] public StringOfItem? PersonalRelationVassal { get; private set; }
-	[SerializedName("disable_regnal_numbers")] public bool? DisableRegnalNumbers { get; set; }
+	[SerializedName("disable_regnal_numbers")] public string? DisableRegnalNumbers { get; set; }
 
 	public int? GetOwnOrInheritedDevelopmentLevel(Date date) {
 		// Latest date (<= date) takes precedence.
@@ -1306,7 +1306,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		parser.RegisterKeyword("posthumous_regnal_female_names", reader => PosthumousRegnalFemaleNames = reader.GetStringOfItem());
 		parser.RegisterKeyword("personal_relation_entry", reader => PersonalRelationEntry = reader.GetStringOfItem());
 		parser.RegisterKeyword("personal_relation_vassal", reader => PersonalRelationVassal = reader.GetStringOfItem());
-		parser.RegisterKeyword("disable_regnal_numbers", reader => DisableRegnalNumbers = reader.GetBool());
+		parser.RegisterKeyword("disable_regnal_numbers", reader => DisableRegnalNumbers = reader.GetString());
 
 		parser.RegisterRegex(CommonRegexes.Catchall, (reader, token) => {
 			IgnoredTokens.Add(token);
@@ -1380,6 +1380,16 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		History.Fields.Remove("holder");
 		History.Fields.Remove("government");
 		History.Fields.Remove("liege");
+	}
+
+	/// <summary>
+	/// Clears all history that would set up a religious title holder, government, liege,
+	/// title-specific effects, or clerical region association.
+	/// </summary>
+	internal void ClearReligiousTitleHistory() {
+		ClearHolderSpecificHistory();
+		History.Fields.Remove("effects");
+		History.Fields.Remove("clerical_region");
 	}
 
 	[commonItems.Serialization.NonSerialized] public History History { get; } = new();

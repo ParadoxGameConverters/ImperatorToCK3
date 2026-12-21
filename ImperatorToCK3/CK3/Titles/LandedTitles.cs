@@ -96,6 +96,8 @@ internal sealed partial class Title {
 		public ImmutableArray<Title> HolyOrders => GetTitlesOfType(TitleTypeCollection.HolyOrderId);
 		public ImmutableArray<Title> LandlessAdventurers => GetTitlesOfType(TitleTypeCollection.LandlessAdventurerId);
 		public ImmutableArray<Title> NobleFamilies => GetTitlesOfType(TitleTypeCollection.NobleFamilyId);
+		public ImmutableArray<Title> CardinalTitles => GetTitlesOfType(TitleTypeCollection.CardinalId);
+		public ImmutableArray<Title> EcclesiasticalTitles => GetTitlesOfType(TitleTypeCollection.EcclesiasticalId);
 
 		internal void InvalidateCaches() {
 			lock (cacheLock) {
@@ -2349,6 +2351,7 @@ internal sealed partial class Title {
 			.WithSimpleField("liege", "liege", initialValue: null)
 			.WithSimpleField("development_level", "change_development_level", initialValue: null)
 			.WithSimpleField("succession_laws", "succession_laws", new SortedSet<string>())
+			.WithSimpleField("clerical_region", "clerical_region", initialValue: null)
 			.Build();
 
 		public void LoadHistory(Configuration config, ModFilesystem ck3ModFS) {
@@ -2447,6 +2450,54 @@ internal sealed partial class Title {
 				}
 				
 				religiousHeadTitle.History.Fields.Remove("liege");
+			}
+		}
+
+		/// <summary>
+		/// Clears historical holders, governments, lieges, effects and clerical region links from
+		/// ecclesiastical, cardinalate and Christian head-of-faith titles. Used when Christianity
+		/// does not exist in the Imperator save, so vanilla Christian history does not introduce
+		/// anachronistic rulers or clerical regions.
+		/// </summary>
+		public void ClearHistoricalChristianTitleHistory(ReligionCollection religions) {
+			var titleIdsToClear = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in EcclesiasticalTitles) {
+				titleIdsToClear.Add(title.Id);
+			}
+			foreach (var title in CardinalTitles) {
+				titleIdsToClear.Add(title.Id);
+			}
+			if (religions.TryGetValue("christianity_religion", out var christianity)) {
+				foreach (var faith in christianity.Faiths) {
+					if (faith.ReligiousHeadTitleId is not null) {
+						titleIdsToClear.Add(faith.ReligiousHeadTitleId);
+					}
+					if (faith.HeadOfRiteTitleId is not null) {
+						titleIdsToClear.Add(faith.HeadOfRiteTitleId);
+					}
+				}
+			}
+
+			int clearedCount = 0;
+			foreach (var titleId in titleIdsToClear) {
+				if (!TryGetValue(titleId, out var title) || title.ImperatorCountry is not null || title.IsCreatedFromImperator) {
+					continue;
+				}
+				title.ClearReligiousTitleHistory();
+				++clearedCount;
+			}
+			Logger.Debug($"Cleared historical holders and clerical regions from {clearedCount} Christian religious titles.");
+		}
+
+		public void LogInvalidClericalRegions(CK3RegionMapper regionMapper, Date date) {
+			foreach (var title in this) {
+				var clericalRegionId = title.GetClericalRegionId(date);
+				if (clericalRegionId is null) {
+					continue;
+				}
+				if (!regionMapper.Regions.ContainsKey(clericalRegionId)) {
+					Logger.Debug($"Title {title.Id} has clerical_region {clericalRegionId} which is not a known geographical region.");
+				}
 			}
 		}
 	}

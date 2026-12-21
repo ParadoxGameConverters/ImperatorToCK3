@@ -496,6 +496,7 @@ public class TitleTypeTests {
 		var merchantFamily = titles.Add("c_merchant_family");
 		var landlessAdventurer = titles.Add("d_laamp_yoshitsune");
 		var ecclesiastical = titles.Add("d_et_toledo");
+		var cardinal = titles.Add("d_cd_ostia");
 		var ordinary = titles.Add("c_paris");
 
 		Assert.True(nobleFamily.Landless);
@@ -506,6 +507,8 @@ public class TitleTypeTests {
 		Assert.Null(landlessAdventurer.NobleFamily);
 		Assert.True(ecclesiastical.Landless);
 		Assert.Null(ecclesiastical.NobleFamily);
+		Assert.True(cardinal.Landless);
+		Assert.Null(cardinal.NobleFamily);
 		Assert.False(ordinary.Landless);
 		Assert.Null(ordinary.NobleFamily);
 
@@ -609,6 +612,7 @@ public class TitleTypeTests {
 				k_merchant_family = {}
 				d_laamp_yoshitsune = {}
 				d_et_toledo = {}
+				d_cd_ostia = {}
 				d_holiest = { type = title_type_holy_order }
 				d_mercenary = { type = title_type_mercenary_company }
 				x_c_dynamic = {}
@@ -628,6 +632,14 @@ public class TitleTypeTests {
 		Assert.Equal(
 			["d_laamp_yoshitsune", "x_d_laamp_nomad"],
 			titles.LandlessAdventurers.Select(title => title.Id).ToArray()
+		);
+		Assert.Equal(
+			["d_et_toledo"],
+			titles.EcclesiasticalTitles.Select(title => title.Id).ToArray()
+		);
+		Assert.Equal(
+			["d_cd_ostia"],
+			titles.CardinalTitles.Select(title => title.Id).ToArray()
 		);
 		Assert.Equal(
 			["d_nf_ampelas", "c_nf_yamato"],

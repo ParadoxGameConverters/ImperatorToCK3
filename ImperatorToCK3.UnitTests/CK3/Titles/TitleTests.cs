@@ -178,6 +178,16 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void DisableRegnalNumbersEnumValueIsLoadedAsString() {
+		var reader = new BufferedReader("disable_regnal_numbers = never");
+		var titles = new Title.LandedTitles();
+		var title = titles.Add("k_testtitle");
+		title.LoadTitles(reader, colorFactory);
+
+		Assert.Equal("never", title.DisableRegnalNumbers);
+	}
+
+	[Fact]
 	public void MembersDefaultToBlank() {
 		var titles = new Title.LandedTitles();
 		var title = titles.Add("k_testtitle");

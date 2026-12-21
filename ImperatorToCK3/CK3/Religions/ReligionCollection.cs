@@ -816,7 +816,8 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 		CharacterCollection characters,
 		ProvinceCollection provinces,
 		CultureCollection cultures,
-		Date date
+		Date date,
+		bool christianityExists = true
 	) {
 		Logger.Info("Generating religious heads for faiths with Spiritual Head of Faith doctrine...");
 
@@ -838,9 +839,10 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 			aliveFaithsWithSpiritualHeadDoctrine.Add(faith);
 		}
 		
-		// Don't generate religious heads for Christianity before it was founded.
+		// Don't generate religious heads for Christianity before it was founded, or when
+		// Christianity does not exist in the Imperator save at all.
 		Date startOfChristianityInCK3 = "30.1.1"; // Based on first holder in k_papal_state history.
-		if (date < startOfChristianityInCK3) {
+		if (!christianityExists || date < startOfChristianityInCK3) {
 			aliveFaithsWithSpiritualHeadDoctrine.RemoveAll(f => f.Religion.Id == "christianity_religion");
 		}
 

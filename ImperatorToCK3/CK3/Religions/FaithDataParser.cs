@@ -23,14 +23,42 @@ internal sealed class FaithDataParser(ColorFactory colorFactory) {
 		});
 		parser.RegisterKeyword("doctrines", reader => faithData.DoctrineIds.AddRange(reader.GetStrings()));
 		parser.RegisterKeyword("tenets", reader => faithData.DoctrineIds.AddRange(reader.GetStrings()));
+		parser.RegisterKeyword("tenet_selection_pair", reader => {
+			var item = reader.GetStringOfItem();
+			// Keep the raw block so serialized faith output stays unchanged.
+			faithData.Attributes.Add(new KeyValuePair<string, StringOfItem>("tenet_selection_pair", item));
+			var pair = ParseTenetSelectionPair(item);
+			if (pair is not null) {
+				faithData.TenetSelectionPairs.Add(pair);
+			}
+		});
 		parser.RegisterKeyword("localization", reader => ParseLocalization(reader, faithData.Localization));
-		// Generic keywords, like cultures, origin, historical names and tenet_selection_pair.
+		// Generic keywords, like cultures, origin and historical names.
 		parser.RegisterRegex(CommonRegexes.Catchall, (reader, keyword) => {
 			faithData.Attributes.Add(new KeyValuePair<string, StringOfItem>(keyword, reader.GetStringOfItem()));
 		});
 		parser.ParseStream(faithReader);
 
 		return faithData;
+	}
+
+	internal static TenetSelectionPair? ParseTenetSelectionPair(StringOfItem item) {
+		string? requiresDlcFlag = null;
+		string? tenet = null;
+		string? fallbackTenet = null;
+
+		var pairParser = new Parser(implicitVariableHandling: true);
+		pairParser.RegisterKeyword("requires_dlc_flag", reader => requiresDlcFlag = reader.GetString());
+		pairParser.RegisterKeyword("tenet", reader => tenet = reader.GetString());
+		pairParser.RegisterKeyword("fallback_tenet", reader => fallbackTenet = reader.GetString());
+		pairParser.RegisterRegex(CommonRegexes.Catchall, ParserHelpers.IgnoreItem);
+		pairParser.ParseStream(new BufferedReader(item.ToString()));
+
+		if (tenet is null) {
+			Logger.Warn("Skipping tenet_selection_pair without a tenet.");
+			return null;
+		}
+		return new TenetSelectionPair(requiresDlcFlag, tenet, fallbackTenet);
 	}
 
 	private void ParseFaithDetails(BufferedReader detailsReader, FaithData faithData) {

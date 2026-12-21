@@ -40,4 +40,18 @@ internal partial class Title {
 			_ => null
 		};
 	}
+
+	public string? GetClericalRegionId(Date? date) {
+		var value = History.GetFieldValue("clerical_region", date);
+		string? regionId = value switch {
+			string regionStr => regionStr.RemQuotes(),
+			StringOfItem regionItem => regionItem.ToString().RemQuotes(),
+			null => null,
+			_ => value.ToString()?.RemQuotes()
+		};
+		if (string.IsNullOrEmpty(regionId) || regionId is "none" or "0") {
+			return null;
+		}
+		return regionId;
+	}
 }
