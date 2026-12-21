@@ -11,7 +11,7 @@ $principal = [Security.Principal.WindowsPrincipal]::new($currentIdentity)
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
 if (-not $isAdmin) {
-	Write-Host 'Requesting elevation (Administrator) to run the converter...' -ForegroundColor Yellow
+	Write-Output 'Requesting elevation (Administrator) to run the converter...'
 	$hostExe = (Get-Process -Id $PID).Path
 	$arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath)
 	$proc = Start-Process -FilePath $hostExe -Verb RunAs -ArgumentList $arguments -Wait -PassThru
@@ -37,7 +37,7 @@ if (-not (Test-Path -LiteralPath $configPath)) {
 
 $saveFiles = Get-ChildItem -LiteralPath $savesRoot -File -Recurse | Sort-Object FullName
 if ($saveFiles.Count -eq 0) {
-	Write-Host "No files found under $savesRoot. Nothing to test." -ForegroundColor Yellow
+	Write-Output "No files found under $savesRoot. Nothing to test."
 	exit 0
 }
 
@@ -53,7 +53,7 @@ $results = [System.Collections.Generic.List[object]]::new()
 $runStart = Get-Date
 $shouldRestoreConfig = $true
 
-Write-Host "Testing $($saveFiles.Count) save file(s)." -ForegroundColor Cyan
+Write-Output "Testing $($saveFiles.Count) save file(s)."
 
 try {
 	foreach ($saveFile in $saveFiles) {
@@ -68,7 +68,7 @@ try {
 		)
 		Set-Content -LiteralPath $configPath -Value $updatedConfig -Encoding UTF8
 
-		Write-Host ("[{0}] Running converter for: {1}" -f (Get-Date -Format 'HH:mm:ss'), $relativeSavePath)
+		Write-Output ("[{0}] Running converter for: {1}" -f (Get-Date -Format 'HH:mm:ss'), $relativeSavePath)
 
 		$stdoutPath = [System.IO.Path]::GetTempFileName()
 		$stderrPath = [System.IO.Path]::GetTempFileName()
@@ -130,10 +130,10 @@ try {
 		$results.Add($result) | Out-Null
 
 		if ($passed) {
-			Write-Host ("  PASS ({0}s)" -f $duration) -ForegroundColor Green
+			Write-Output ("  PASS ({0}s)" -f $duration)
 		}
 		else {
-			Write-Host ("  FAIL ({0}s): {1}" -f $duration, $failureReason) -ForegroundColor Red
+			Write-Output ("  FAIL ({0}s): {1}" -f $duration, $failureReason)
 		}
 	}
 }
@@ -157,21 +157,21 @@ $report = [PSCustomObject]@{
 }
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
 
-Write-Host ''
-Write-Host '=== Conversion Test Summary ===' -ForegroundColor Cyan
-Write-Host ("Total:  {0}" -f $results.Count)
-Write-Host ("Passed: {0}" -f $passedCount) -ForegroundColor Green
+Write-Output ''
+Write-Output '=== Conversion Test Summary ==='
+Write-Output ("Total:  {0}" -f $results.Count)
+Write-Output ("Passed: {0}" -f $passedCount)
 if ($failed.Count -gt 0) {
-	Write-Host ("Failed: {0}" -f $failed.Count) -ForegroundColor Red
-	Write-Host 'Failed saves:' -ForegroundColor Red
+	Write-Output ("Failed: {0}" -f $failed.Count)
+	Write-Output 'Failed saves:'
 	foreach ($item in $failed) {
-		Write-Host ("  - {0} :: {1}" -f $item.SaveFile, $item.FailureReason)
+		Write-Output ("  - {0} :: {1}" -f $item.SaveFile, $item.FailureReason)
 	}
 }
 else {
-	Write-Host ("Failed: {0}" -f $failed.Count)
+	Write-Output ("Failed: {0}" -f $failed.Count)
 }
-Write-Host ("Report: {0}" -f $reportPath)
+Write-Output ("Report: {0}" -f $reportPath)
 
 if ($failed.Count -gt 0) {
 	exit 1

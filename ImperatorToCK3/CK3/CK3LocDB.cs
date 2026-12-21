@@ -197,7 +197,9 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 			ReadOnlySpan<byte> bytes = rented.AsSpan(0, bytesWritten);
 			return MurmurHash3.Hash32(bytes, seed: 0);
 		} finally {
-			if (rented is not null) pool.Return(rented);
+			if (rented is not null) {
+				pool.Return(rented);
+			}
 		}
 	}
 

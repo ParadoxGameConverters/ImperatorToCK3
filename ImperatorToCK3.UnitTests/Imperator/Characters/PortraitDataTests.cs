@@ -394,7 +394,7 @@ public class PortraitDataTests {
 	[Fact]
 	public void VeryShortDna_TwoBytes_DoesNotThrow() {
 		var genesDB = CreateGenesDB();
-		var tinyDna = Convert.ToBase64String(new byte[2] { 1, 2 });
+		var tinyDna = Convert.ToBase64String(new byte[] { 1, 2 });
 		var exception = Record.Exception(() => new PortraitData(tinyDna, genesDB));
 		Assert.Null(exception);
 		var data = new PortraitData(tinyDna, genesDB);
