@@ -1,4 +1,4 @@
-l_english:
+﻿l_english:
  ENABLED: "Enabled"
  DISABLED: "Disabled"
 
@@ -56,12 +56,12 @@ l_english:
  BOOKMARKDATETIP: "Anno Domini date of the generated CK3 bookmark, can not be earlier than the Anno Domini Imperator save date. Leave empty to default to Imperator save's current date."
  BOOKMARKDATETIP2: "Anno Domini date of the generated CK3 bookmark, can not be earlier than the Anno Domini Imperator save date. Leave empty to default to Imperator save's current date."
 
- SKIP_DYNAMIC_COA_EXTRACTION: "Should game-generated CoA extraction be skipped?"
- SKIP_DYNAMIC_COA_EXTRACTION_TIP: "Whether the converter should launch Imperator to automatically extract all game-generated flags."
+ SKIP_DYNAMIC_COA_EXTRACTION: "Should generation of game-defined country CoAs be skipped?"
+ SKIP_DYNAMIC_COA_EXTRACTION_TIP: "Whether the converter should recreate game-defined country CoAs from the seeds saved in the save game."
  SKIP_DYNAMIC_COA_EXTRACTION_NO: "No"
- SKIP_DYNAMIC_COA_EXTRACTION_NO_TIP: "The converter will launch Imperator to extract all game-generated flags."
+ SKIP_DYNAMIC_COA_EXTRACTION_NO_TIP: "The converter will generate game-defined country CoAs directly from the save."
  SKIP_DYNAMIC_COA_EXTRACTION_YES: "Yes"
- SKIP_DYNAMIC_COA_EXTRACTION_YES_TIP: "The converted will not launch Imperator to extract all game-generated flags."
+ SKIP_DYNAMIC_COA_EXTRACTION_YES_TIP: "The converter will not generate game-defined country CoAs from the save."
 
  SKIP_HOLDING_OWNERS_IMPORT: "Should importing holding owners be skipped?"
  SKIP_HOLDING_OWNERS_IMPORT_TIP: "Whether the converter should import Imperator holding owners as barons and counts."

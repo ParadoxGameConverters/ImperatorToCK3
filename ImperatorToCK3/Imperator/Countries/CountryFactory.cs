@@ -33,6 +33,7 @@ internal sealed partial class Country {
 		parser.RegisterKeyword("origin", reader => parsedCountry.parsedOriginCountryId = reader.GetULong());
 		parser.RegisterKeyword("country_name", reader => parsedCountry.countryName = CountryName.Parse(reader));
 		parser.RegisterKeyword("flag", reader => parsedCountry.Flag = reader.GetString());
+		parser.RegisterKeyword("coat_of_arms", reader => parsedCountry.CoaData = CountryCoaData.Parse(reader));
 
 		parser.RegisterKeyword("country_type", reader => SetCountryType(reader, parsedCountry));
 		parser.RegisterKeyword("color", reader => parsedCountry.Color1 = colorFactory.GetColor(reader));
