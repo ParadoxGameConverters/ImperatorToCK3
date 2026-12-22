@@ -3,6 +3,7 @@ using commonItems.Serialization;
 using ImperatorToCK3.CK3;
 using ImperatorToCK3.CK3.Religions;
 using ImperatorToCK3.CommonUtils;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -123,17 +124,22 @@ internal static class ReligionsOutputter {
 	}
 
 	private static async Task OutputFaithHistory(string outputModPath, ReligionCollection ck3ReligionCollection) {
-		if (ck3ReligionCollection.ConverterFaithIds.Count == 0) {
+		var faiths = ck3ReligionCollection.Faiths
+			.OrderBy(faith => faith.Id, StringComparer.Ordinal)
+			.ToArray();
+		if (faiths.Length == 0) {
 			return;
 		}
 
 		Logger.Info("Writing faith history...");
 
 		var sb = new StringBuilder();
-		foreach (var faithId in ck3ReligionCollection.ConverterFaithIds) {
-			sb.AppendLine($"{faithId}={{");
+		foreach (var faith in faiths) {
+			sb.AppendLine($"{faith.Id}={{");
 			sb.AppendLine("\t1.1.1={");
-			// In CK3 1.20+ faiths with no characters or counties count as non-created.
+			// In CK3 1.20+ faiths with no history entries, characters or counties count as
+			// non-created and cannot be converted to. Mark every loaded faith created before
+			// the earliest bookmark so base game and mod faiths remain selectable.
 			sb.AppendLine("\t\tcreated = yes");
 			sb.AppendLine("\t}");
 			sb.AppendLine("}");

@@ -46,7 +46,8 @@ internal static class ProvincesOutputter {
 			}
 		});
 
-		if (alreadyOutputtedProvIds.Count != provinces.Count) {
+		int remainingProvinceCount = provinces.Count - alreadyOutputtedProvIds.Count;
+		if (remainingProvinceCount > 0) {
 			var filePath = $"{outputModPath}/history/provinces/onlyDeJureDuchy.txt";
 			await using var historyOutput = TextWriter.Synchronized(new StreamWriter(filePath));
 			var deJureDuchies = titles.GetDeJureDuchies();
@@ -73,7 +74,8 @@ internal static class ProvincesOutputter {
 			}
 		}
 
-		if (alreadyOutputtedProvIds.Count != provinces.Count) {
+		remainingProvinceCount = provinces.Count - alreadyOutputtedProvIds.Count;
+		if (remainingProvinceCount > 0) {
 			await CreateProvinceMappingFile(outputModPath, provinces, alreadyOutputtedProvIds);
 		}
 

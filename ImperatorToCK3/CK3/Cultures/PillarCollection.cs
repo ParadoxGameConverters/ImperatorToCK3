@@ -96,13 +96,8 @@ internal sealed class PillarCollection : IdObjectCollection<string, Pillar> {
 		if (pillar.Type == "heritage") {
 			heritagesById[pillarId] = pillar;
 			languagesById.Remove(pillarId);
-		} else if (pillar.Type == "language") {
-			languagesById[pillarId] = pillar;
-			heritagesById.Remove(pillarId);
-		}
-		
-		// Perform some non-breaking validation.
-		if (pillar.Type == "heritage") {
+
+			// Perform some non-breaking validation.
 			if (IsModActive(ck3ModFlags, "wtwsms") || IsModActive(ck3ModFlags, "tfe") || IsModActive(ck3ModFlags, "roa")) {
 				if (!pillar.Parameters.AsValueEnumerable().Any(p => p.Key.StartsWith("heritage_family_"))) {
 					Logger.Warn($"Heritage {pillarId} is missing required heritage_family parameter!");
@@ -111,8 +106,11 @@ internal sealed class PillarCollection : IdObjectCollection<string, Pillar> {
 					Logger.Warn($"Heritage {pillarId} is missing required heritage_group parameter!");
 				}
 			}
-		}
-		if (pillar.Type == "language") {
+		} else if (pillar.Type == "language") {
+			languagesById[pillarId] = pillar;
+			heritagesById.Remove(pillarId);
+
+			// Perform some non-breaking validation.
 			if (IsModActive(ck3ModFlags, "wtwsms") || IsModActive(ck3ModFlags, "tfe") || IsModActive(ck3ModFlags, "roa")) {
 				if (!pillar.Parameters.AsValueEnumerable().Any(p => p.Key.StartsWith("language_family_"))) {
 					Logger.Warn($"Language {pillarId} is missing required language_family parameter!");

@@ -23,7 +23,7 @@ public class ParserExtensionsTests {
 		var blocReader = new BufferedReader(
 			"""
 			MOD_DEPENDENT = {
-				IF @wtwsms = { # Interpolated expression without brackets is valid, therefor should be supported.
+				IF @wtwsms = { # Interpolated expression without brackets is valid, therefore should be supported.
 					value1 = 0
 				} ELSE_IF tfe = {# Simple mod flag string should be supported as well.
 					value1 = 1

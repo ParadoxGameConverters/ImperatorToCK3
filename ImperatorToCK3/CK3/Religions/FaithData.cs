@@ -15,6 +15,7 @@ internal sealed record FaithData {
 	public string? HeadOfRiteTitleId { get; set; }
 	public string? MainRiteId { get; set; }
 	public List<string> DoctrineIds { get; } = [];
+	public List<TenetSelectionPair> TenetSelectionPairs { get; } = [];
 	public List<string> HolySiteIds { get; init; } = [];
 	public List<string> EminentHolySiteIds { get; init; } = [];
 

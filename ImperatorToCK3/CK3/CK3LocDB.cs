@@ -81,9 +81,14 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	private readonly System.Threading.Lock insertionLock = new();
 	
 	public CK3LocBlock GetOrCreateLocBlock(string id) {
+		// Most calls hit an existing block; take the lock only when a new one must be created.
+		if (TryGetValue(id, out var existingLocBlock)) {
+			return existingLocBlock;
+		}
+
 		lock (insertionLock) {
-			if (TryGetValue(id, out var locBlock)) {
-				return locBlock;
+			if (TryGetValue(id, out existingLocBlock)) {
+				return existingLocBlock;
 			}
 
 			// Check for hash collision.
@@ -95,7 +100,7 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 			}
 
 			// Create new loc block.
-			locBlock = new CK3LocBlock(id, ConverterGlobals.PrimaryLanguage);
+			var locBlock = new CK3LocBlock(id, ConverterGlobals.PrimaryLanguage);
 			Add(locBlock);
 			return locBlock;
 		}
@@ -120,10 +125,8 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
 	public void AddLocForLanguage(string key, string language, string loc) {
-		lock (insertionLock) {
-			var locBlock = GetOrCreateLocBlock(key);
-			locBlock[language] = loc;
-		}
+		var locBlock = GetOrCreateLocBlock(key);
+		locBlock[language] = loc;
 	}
 
 	public string? GetYmlLocLineForLanguage(string key, string language) {
@@ -135,7 +138,7 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
 	internal List<string> GetLocLinesToOutputForLanguage(string language) {
-		var locLinesToOutput = new List<string>(Count);
+		var locBlocksToOutput = new List<CK3LocBlock>(Count);
 
 		foreach (var locBlock in this) {
 			if (locBlock.GetLocTypeForLanguage(language) is null or CK3LocType.CK3ModFS) {
@@ -144,12 +147,32 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 				continue;
 			}
 			
+			locBlocksToOutput.Add(locBlock);
+		}
+
+		// Sort by key. Loc blocks are added from parallel work, so the collection order is not stable
+		// between runs, while the loc file itself has no meaningful order.
+		locBlocksToOutput.Sort(static (left, right) => string.CompareOrdinal(left.Id, right.Id));
+
+		var locLinesToOutput = new List<string>(locBlocksToOutput.Count);
+		foreach (var locBlock in locBlocksToOutput) {
 			locLinesToOutput.Add(locBlock.GetYmlLocLineForLanguage(language));
 		}
 		
 		return locLinesToOutput;
 	}
 	
+	/// <summary>
+	/// Returns the loc blocks that were added to this database, ordered by key.
+	/// The order of the underlying collection depends on the order in which parallel work added the
+	/// blocks, so anything written out has to be ordered explicitly.
+	/// </summary>
+	internal List<CK3LocBlock> GetLocBlocksOrderedByKey() {
+		var locBlocks = new List<CK3LocBlock>(this);
+		locBlocks.Sort(static (left, right) => string.CompareOrdinal(left.Id, right.Id));
+		return locBlocks;
+	}
+
 	public bool KeyHasConflictingHash(string key) {
 		lock (insertionLock) {
 			return hashToKeyDict.ContainsKey(GetHashForKey(key));
@@ -157,17 +180,26 @@ internal class CK3LocDB : ConcurrentIdObjectCollection<string, CK3LocBlock> {
 	}
 
     internal static uint GetHashForKey(string key) {
-		// Encode key into rented buffer to avoid allocating a dedicated byte[] for every key.
+		const int maxStackBytes = 256;
 		var enc = System.Text.Encoding.UTF8;
-		var pool = ArrayPool<byte>.Shared;
 		int maxBytes = enc.GetMaxByteCount(key.Length);
+		if (maxBytes <= maxStackBytes) {
+			Span<byte> buffer = stackalloc byte[maxStackBytes];
+			int bytesWritten = enc.GetBytes(key.AsSpan(), buffer);
+			return MurmurHash3.Hash32(buffer[..bytesWritten], seed: 0);
+		}
+
+		// Long keys are rare; rent a buffer to avoid allocating a dedicated byte[].
+		var pool = ArrayPool<byte>.Shared;
 		byte[]? rented = pool.Rent(maxBytes);
 		try {
 			int bytesWritten = enc.GetBytes(key, 0, key.Length, rented, 0);
 			ReadOnlySpan<byte> bytes = rented.AsSpan(0, bytesWritten);
 			return MurmurHash3.Hash32(bytes, seed: 0);
 		} finally {
-			if (rented is not null) pool.Return(rented);
+			if (rented is not null) {
+				pool.Return(rented);
+			}
 		}
 	}
 

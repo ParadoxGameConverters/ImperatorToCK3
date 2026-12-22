@@ -107,11 +107,11 @@ internal sealed class Character : IIdentifiable<string> {
 		
 	public Date? DeathDate {
 		get {
-			var entriesDict = History.Fields["death"].DateToEntriesDict;
-			if (entriesDict.Count == 0) {
+			var deathField = History.Fields["death"];
+			if (!deathField.HasDatedEntries) {
 				return null;
 			}
-			return entriesDict.AsValueEnumerable().First().Key;
+			return deathField.DateToEntriesDict.AsValueEnumerable().First().Key;
 		}
 		set {
 			var historyField = History.Fields["death"];
@@ -123,11 +123,11 @@ internal sealed class Character : IIdentifiable<string> {
 	}
 	public string? DeathReason {
 		get {
-			var entriesDict = History.Fields["death"].DateToEntriesDict;
-			if (entriesDict.Count == 0) {
+			var deathField = History.Fields["death"];
+			if (!deathField.HasDatedEntries) {
 				return null;
 			}
-			var deathObj = entriesDict.AsValueEnumerable().First().Value[^1].Value;
+			var deathObj = deathField.DateToEntriesDict.AsValueEnumerable().First().Value[^1].Value;
 			if (deathObj is not StringOfItem deathStrOfItem || !deathStrOfItem.IsArrayOrObject()) {
 				return null;
 			}
@@ -142,13 +142,13 @@ internal sealed class Character : IIdentifiable<string> {
 			return deathReason;
 		}
 		init {
-			var entriesDict = History.Fields["death"].DateToEntriesDict;
-			if (entriesDict.Count == 0) {
+			var deathField = History.Fields["death"];
+			if (!deathField.HasDatedEntries) {
 				throw new ConverterException($"Character {Id} has no death date set!");
 			}
 				
 			// Modify the last entry in the history to include the death reason.
-			var entriesList = entriesDict.AsValueEnumerable().First().Value;
+			var entriesList = deathField.DateToEntriesDict.AsValueEnumerable().First().Value;
 			var lastEntry = entriesList[^1];
 			// No reason provided.
 			var deathStr = value is null ? "yes" : $"{{ death_reason = {value} }}";
@@ -237,18 +237,8 @@ internal sealed class Character : IIdentifiable<string> {
 
 	public void InitSpousesCache() {
 		var spousesHistoryField = History.Fields["spouses"];
-		foreach (var spouseId in spousesHistoryField.InitialEntries.AsValueEnumerable().Select(kvp => kvp.Value.ToString())) {
-			if (spouseId is null) {
-				continue;
-			}
-			if (characters.TryGetValue(spouseId, out var spouse)) {
-				spousesCache.Add(spouse);
-				spouse.spousesCache.Add(this);
-			}
-		}
-		foreach (var entriesList in spousesHistoryField.DateToEntriesDict.Values) {
-			foreach (var entry in entriesList) {
-				var spouseId = entry.Value.ToString();
+		if (spousesHistoryField.HasInitialEntries) {
+			foreach (var spouseId in spousesHistoryField.InitialEntries.AsValueEnumerable().Select(kvp => kvp.Value.ToString())) {
 				if (spouseId is null) {
 					continue;
 				}
@@ -258,28 +248,46 @@ internal sealed class Character : IIdentifiable<string> {
 				}
 			}
 		}
+		if (spousesHistoryField.HasDatedEntries) {
+			foreach (var entriesList in spousesHistoryField.DateToEntriesDict.Values) {
+				foreach (var entry in entriesList) {
+					var spouseId = entry.Value.ToString();
+					if (spouseId is null) {
+						continue;
+					}
+					if (characters.TryGetValue(spouseId, out var spouse)) {
+						spousesCache.Add(spouse);
+						spouse.spousesCache.Add(this);
+					}
+				}
+			}
+		}
 	}
 
 	public void InitConcubinesCache() {
 		var concubinesHistoryField = History.Fields["concubines"];
-		foreach (var concubineId in concubinesHistoryField.InitialEntries.AsValueEnumerable().Select(kvp => kvp.Value.ToString())) {
-			if (concubineId is null) {
-				continue;
-			}
-			if (characters.TryGetValue(concubineId, out var concubine)) {
-				concubinesCache.Add(concubine);
-				concubine.concubinesCache.Add(this);
-			}
-		}
-		foreach (var entriesList in concubinesHistoryField.DateToEntriesDict.Values) {
-			foreach (var entry in entriesList) {
-				var concubineId = entry.Value.ToString();
+		if (concubinesHistoryField.HasInitialEntries) {
+			foreach (var concubineId in concubinesHistoryField.InitialEntries.AsValueEnumerable().Select(kvp => kvp.Value.ToString())) {
 				if (concubineId is null) {
 					continue;
 				}
 				if (characters.TryGetValue(concubineId, out var concubine)) {
 					concubinesCache.Add(concubine);
 					concubine.concubinesCache.Add(this);
+				}
+			}
+		}
+		if (concubinesHistoryField.HasDatedEntries) {
+			foreach (var entriesList in concubinesHistoryField.DateToEntriesDict.Values) {
+				foreach (var entry in entriesList) {
+					var concubineId = entry.Value.ToString();
+					if (concubineId is null) {
+						continue;
+					}
+					if (characters.TryGetValue(concubineId, out var concubine)) {
+						concubinesCache.Add(concubine);
+						concubine.concubinesCache.Add(this);
+					}
 				}
 			}
 		}
@@ -757,8 +765,14 @@ internal sealed class Character : IIdentifiable<string> {
 		}
 	}
 
-	public IReadOnlyCollection<Character> Children => characters.AsValueEnumerable()
-		.Where(c => c.FatherId == Id || c.MotherId == Id)
+	// childrenCache is a superset of the current parent links: it is filled by the Father/Mother
+	// setters and by UpdateChildrenCacheOfParents(). Entries that were cleared, reparented or
+	// removed from the collection are filtered out here by checking the child's current parent IDs
+	// and its presence in the collection.
+	public IReadOnlyCollection<Character> Children => childrenCache.AsValueEnumerable()
+		.Where(c => (c.FatherId == Id || c.MotherId == Id)
+		            && characters.TryGetValue(c.Id, out var collectionCharacter)
+		            && ReferenceEquals(collectionCharacter, c))
 		.ToImmutableList();
 
 	public void SetDynastyId(string dynastyId, Date? date) {

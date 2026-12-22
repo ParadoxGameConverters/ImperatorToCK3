@@ -15,6 +15,9 @@ internal sealed class DiffHistoryField : IHistoryField {
 	private SortedDictionary<Date, List<KeyValuePair<string, object>>>? dateToEntriesDict;
 	public SortedDictionary<Date, List<KeyValuePair<string, object>>> DateToEntriesDict => dateToEntriesDict ??= [];
 
+	public bool HasInitialEntries => initialEntries is { Count: > 0 };
+	public bool HasDatedEntries => dateToEntriesDict is { Count: > 0 };
+
 	private readonly OrderedSet<string> insertKeywords;
 	private readonly OrderedSet<string> removeKeywords;
 
@@ -52,15 +55,17 @@ internal sealed class DiffHistoryField : IHistoryField {
 
 	public object? GetValue(Date? date) {
 		var toReturn = new OrderedSet<object>();
-		foreach (var (keyword, value) in InitialEntries) {
-			AddOrRemoveToValueSet(toReturn, keyword, value);
+		if (initialEntries is { Count: > 0 }) {
+			foreach (var (keyword, value) in initialEntries) {
+				AddOrRemoveToValueSet(toReturn, keyword, value);
+			}
 		}
 
-		if (date is null) {
+		if (date is null || dateToEntriesDict is not { Count: > 0 }) {
 			return toReturn;
 		}
 
-		foreach (var (entriesDate, entries) in DateToEntriesDict) {
+		foreach (var (entriesDate, entries) in dateToEntriesDict) {
 			if (entriesDate > date) {
 				break;
 			}
@@ -114,6 +119,9 @@ internal sealed class DiffHistoryField : IHistoryField {
 			});
 		}
 	}
+
+	public IEnumerable<KeyValuePair<string, object>> InitialEntriesForSerialization =>
+		initialEntries ?? [];
 
 	public IHistoryField Clone() => new DiffHistoryField(this);
 }

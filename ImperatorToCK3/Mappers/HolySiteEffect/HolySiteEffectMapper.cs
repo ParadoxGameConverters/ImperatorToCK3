@@ -41,6 +41,7 @@ internal sealed class HolySiteEffectMapper {
 	private sealed record MappingTarget(string BlockKeyword, string Ck3Modifier, double Factor, string? Scale);
 
 	private readonly Dictionary<string, IReadOnlyCollection<MappingTarget>> effectMap = new(); // imperator effect, targets
+	private readonly HashSet<string> warnedUnmappedEffects = [];
 
 	public HolySiteEffectMapper(string mappingsFilePath) {
 		var parser = new Parser(implicitVariableHandling: true);
@@ -97,6 +98,9 @@ internal sealed class HolySiteEffectMapper {
 
 	public IReadOnlyCollection<MappedHolySiteModifier>? Match(string imperatorEffect, double imperatorValue) {
 		if (!effectMap.TryGetValue(imperatorEffect, out var targets)) {
+			if (warnedUnmappedEffects.Add(imperatorEffect)) {
+				Logger.Warn($"Imperator effect {imperatorEffect} has no holy site effect mapping and will be skipped.");
+			}
 			return null;
 		}
 

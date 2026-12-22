@@ -416,6 +416,46 @@ public class CharacterCollectionTests {
 	}
 
 	[Fact]
+	public void DistributeCountriesGoldSkipsVassalTitlesThatAreLandlessByType() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var config = new Configuration {
+			CK3BookmarkDate = bookmarkDate,
+			ImperatorCurrencyRate = 1f
+		};
+
+		var titles = new Title.LandedTitles();
+		var countryTitle = titles.Add("e_test_country");
+		var ordinaryVassalTitle = titles.Add("d_ordinary_vassal");
+		var landlessByTypeVassalTitle = titles.Add("d_laamp_wandering_band");
+		Assert.True(landlessByTypeVassalTitle.Landless);
+
+		var imperatorCountry = new Country(589);
+		SetPrivateProperty(imperatorCountry, nameof(Country.Currencies), new CountryCurrencies(new BufferedReader("gold=60")));
+		SetPrivateProperty(countryTitle, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		var characters = new CharacterCollection();
+		var ruler = new Character("ruler", "Ruler", new Date(800, 1, 1), characters);
+		var ordinaryVassal = new Character("ordinary_vassal", "Ordinary", new Date(800, 1, 1), characters);
+		var landlessVassal = new Character("landless_vassal", "Landless", new Date(800, 1, 1), characters);
+		characters.Add(ruler);
+		characters.Add(ordinaryVassal);
+		characters.Add(landlessVassal);
+
+		countryTitle.SetHolder(ruler, bookmarkDate);
+		ordinaryVassalTitle.SetHolder(ordinaryVassal, bookmarkDate);
+		ordinaryVassalTitle.SetDeFactoLiege(countryTitle, bookmarkDate);
+		landlessByTypeVassalTitle.SetHolder(landlessVassal, bookmarkDate);
+		landlessByTypeVassalTitle.SetDeFactoLiege(countryTitle, bookmarkDate);
+
+		characters.DistributeCountriesGold(titles, config);
+
+		// 60 gold split between the ruler (weight 2) and one eligible vassal (weight 1).
+		Assert.Equal(40f, ruler.Gold);
+		Assert.Equal(20f, ordinaryVassal.Gold);
+		Assert.Null(landlessVassal.Gold);
+	}
+
+	[Fact]
 	public void ImperatorCharacterNamesCanBeOverriddenByConfigurable() {
 		Date ck3BookmarkDate = new(867, 1, 1);
 		var configuration = new Configuration { CK3BookmarkDate = ck3BookmarkDate };
@@ -586,6 +626,87 @@ public class CharacterCollectionTests {
 		foreach (var successor in successors) {
 			Assert.Equal("Bardas", successor.GetName(ck3BookmarkDate));
 		}
+	}
+
+	[Fact]
+	public void DeathDatesOfCharactersWithoutTitlesDoNotDependOnCollectionOrder() {
+		Date ck3BookmarkDate = new(867, 1, 1);
+		Date irSaveDate = new(740, 1, 1);
+
+		Dictionary<string, Date?> RunWithAddOrder(IReadOnlyList<string> addOrder) {
+			var characters = new CharacterCollection();
+			var byId = new Dictionary<string, Character>();
+			foreach (var id in new[] { "oldA", "oldB", "oldC", "oldD" }) {
+				// Old enough to need a death date, but holding no titles.
+				byId[id] = new Character(id, id, new Date(700, 1, 1), characters);
+			}
+
+			foreach (var id in addOrder) {
+				characters.Add(byId[id]);
+			}
+
+			characters.GenerateSuccessorsForOldCharacters(
+				new Title.LandedTitles(),
+				CreateCultureCollectionWithMaleNames(("some_culture", ["Rurik"])),
+				irSaveDate,
+				ck3BookmarkDate,
+				randomSeed: 42
+			);
+
+			return byId.ToDictionary(pair => pair.Key, pair => pair.Value.DeathDate, StringComparer.Ordinal);
+		}
+
+		var forward = RunWithAddOrder(["oldA", "oldB", "oldC", "oldD"]);
+		var reversed = RunWithAddOrder(["oldD", "oldC", "oldB", "oldA"]);
+
+		// The death date of each character must not depend on where it happened to sit in the collection,
+		// because the collection order already varies between runs (characters are added by parallel stages).
+		foreach (var (characterId, deathDate) in forward) {
+			Assert.Equal(deathDate, reversed[characterId]);
+			Assert.NotNull(deathDate);
+		}
+
+		// Guard against a degenerate "everyone rolled the same" implementation passing the check above.
+		Assert.True(forward.Values.Distinct().Count() > 1, "Characters should not all die on the same date.");
+	}
+
+	[Fact]
+	public void OldestLivingMaleChildBreaksBirthDateTiesById() {
+		Date ck3BookmarkDate = new(867, 1, 1);
+		var characters = new CharacterCollection();
+		var first = new Character("child_b", "B", new Date(820, 1, 1), characters);
+		var second = new Character("child_a", "A", new Date(820, 1, 1), characters);
+		var deathDates = new Dictionary<string, Date?>(StringComparer.Ordinal);
+
+		// The children come from a hash set, so they can be enumerated in either order.
+		var forward = CharacterCollection.GetOldestLivingMaleChild([first, second], deathDates);
+		var reversed = CharacterCollection.GetOldestLivingMaleChild([second, first], deathDates);
+
+		Assert.NotNull(forward);
+		Assert.Equal("child_a", forward.Id);
+		Assert.Equal(forward.Id, reversed?.Id);
+		_ = ck3BookmarkDate;
+	}
+
+	[Fact]
+	public void OldestLivingMaleChildIgnoresDeathDatesWrittenDuringTheParallelPhase() {
+		var characters = new CharacterCollection();
+		var child = new Character("child", "Child", new Date(820, 1, 1), characters);
+
+		// The parent is processed in parallel with the child's own successor chain, which sets the child's
+		// death date. The decision has to be made on the frozen state, not on whatever the other thread
+		// happened to have written by then.
+		child.DeathDate = new Date(830, 1, 1);
+		var frozenDeathDates = new Dictionary<string, Date?>(StringComparer.Ordinal) { [child.Id] = null };
+
+		var chosen = CharacterCollection.GetOldestLivingMaleChild([child], frozenDeathDates);
+
+		Assert.NotNull(chosen);
+		Assert.Equal(child.Id, chosen.Id);
+
+		// Without a frozen entry the live value is used, so the character is treated as dead.
+		var chosenWithoutFrozenDate = CharacterCollection.GetOldestLivingMaleChild([child], new Dictionary<string, Date?>(StringComparer.Ordinal));
+		Assert.Null(chosenWithoutFrozenDate);
 	}
 
 	[Fact]

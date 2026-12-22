@@ -67,6 +67,7 @@ internal sealed class World {
 
 	internal CoaMapper CK3CoaMapper { get; private set; } = null!;
 	private readonly List<string> enabledDlcFlags = [];
+	private bool imperatorChristianityExists;
 
 	/// <summary>
 	/// Date based on I:R save date, but normalized for CK3 purposes.
@@ -180,6 +181,7 @@ internal sealed class World {
 
 		// Load regions.
 		CK3RegionMapper = new CK3RegionMapper(ModFS, LandedTitles);
+		LandedTitles.LogInvalidClericalRegions(CK3RegionMapper, config.CK3BookmarkDate);
 		imperatorRegionMapper = impWorld.ImperatorRegionMapper;
 
 		CultureMapper cultureMapper = null!;
@@ -336,7 +338,7 @@ internal sealed class World {
 		// Some of it will be overwritten, but not all.
 		Provinces.ImportVanillaProvinces(ModFS, MapData.ProvinceDefinitions, Religions, Cultures);
 
-		// Next we import Imperator provinces and translate them ontop a significant part of all imported provinces.
+		// Next we import Imperator provinces and translate them on top of a significant part of all imported provinces.
 		Provinces.ImportImperatorProvinces(impWorld, MapData, LandedTitles, cultureMapper, religionMapper, provinceMapper, CorrectedDate, config);
 		Provinces.LoadPrehistory();
 
@@ -411,7 +413,7 @@ internal sealed class World {
 				var holySiteEffectMapper = new HolySiteEffectMapper("configurables/holy_site_effect_mappings.txt");
 				Religions.DetermineHolySites(Provinces, impWorld.Religions, holySiteEffectMapper, config.CK3BookmarkDate);
 
-				Religions.GenerateMissingReligiousHeads(LandedTitles, Characters, Provinces, Cultures, config.CK3BookmarkDate);
+				Religions.GenerateMissingReligiousHeads(LandedTitles, Characters, Provinces, Cultures, config.CK3BookmarkDate, imperatorChristianityExists);
 				Logger.IncrementProgress();
 			},
 
@@ -454,8 +456,7 @@ internal sealed class World {
 
 	private void RemoveIslamFromMapIfNotInImperator(Imperator.World irWorld, Configuration config) {
 		// Check if any muslim religion exists in Imperator. Otherwise, remove Islam from the entire CK3 map.
-		var possibleMuslimReligionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "muslim", "islam", "sunni", "shiite" };
-		var muslimReligionExists = irWorld.Religions.Any(r => possibleMuslimReligionIds.Contains(r.Id));
+		var muslimReligionExists = irWorld.AnyReligionUsedInSave(IsImperatorMuslimReligionId);
 		if (muslimReligionExists) {
 			Logger.Info("Found muslim religion in Imperator save, keeping Islam in CK3.");
 		} else {
@@ -464,14 +465,28 @@ internal sealed class World {
 		Logger.IncrementProgress();
 	}
 
+	internal static bool IsImperatorMuslimReligionId(string? religionId) {
+		return !string.IsNullOrEmpty(religionId) && imperatorMuslimReligionIds.Contains(religionId);
+	}
+
+	internal static bool IsImperatorChristianReligionId(string? religionId) {
+		return !string.IsNullOrEmpty(religionId) && imperatorChristianReligionIds.Contains(religionId);
+	}
+
 	private void HandleChristianity(Imperator.World irWorld, Configuration config) {
 		var ck3BookmarkDate = config.CK3BookmarkDate;
+		bool irChristianityExists = irWorld.AnyReligionUsedInSave(IsImperatorChristianReligionId);
+		imperatorChristianityExists = irChristianityExists;
+		if (!irChristianityExists) {
+			// Vanilla title history contains Christian holders and clerical regions; clear them
+			// before characters are purged so no anachronistic Christian rulers survive.
+			LandedTitles.ClearHistoricalChristianTitleHistory(Religions);
+		}
 		if (!Religions.TryGetValue("christianity_religion", out var christianity)) {
 			Logger.Debug("christianity_religion not found in religions.");
 			return;
 		}
 
-		bool irChristianityExists = irWorld.Religions.Any(r => r.Id.Equals("christianity", StringComparison.OrdinalIgnoreCase));
 		if (irChristianityExists) {
 			Date nestorianSchismDate = new(432, 10, 30); // should match @after_nestorian_schism value from religion_map.txt
 			Date chalcedonianSchismDate = new(451, 8, 25); // should match @after_chalcedon value from religion_map.txt
@@ -495,11 +510,8 @@ internal sealed class World {
 		}
 
 		Logger.Info("No indication of Manichaeism spreading in Imperator save, removing Manichaeism from CK3...");
-		HashSet<string> ck3ManicheanFaithIds = ["manichean", "mingism"];
 		var ck3BookmarkDate = config.CK3BookmarkDate;
-		var manichaeanProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && ck3ManicheanFaithIds.Contains(faithId))
-			.ToHashSet();
+		var manichaeanProvinces = GetManichaeanProvinces(Provinces, ck3BookmarkDate);
 
 		UseNeighborProvincesToConvertProvincesOfReligion(manichaeanProvinces, ck3BookmarkDate);
 		UseClosestProvincesToConvertProvincesOfReligion(manichaeanProvinces, ck3BookmarkDate);
@@ -509,6 +521,109 @@ internal sealed class World {
 			Logger.Warn($"{manichaeanProvinces.Count} Manichaean provinces left after removing Manichaeism: " +
 			            $"{string.Join(", ", manichaeanProvinces.Select(p => p.Id))}");
 		}
+	}
+
+	internal static HashSet<Province> GetManichaeanProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, manichaeanFaithOrRiteIds);
+	}
+
+	internal static HashSet<Province> GetMiaphysiteProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, miaphysiteFaithOrRiteIds);
+	}
+
+	internal static HashSet<Province> GetNestorianProvinces(IEnumerable<Province> provinces, Date date) {
+		return GetProvincesOfFaithOrRite(provinces, date, nestorianFaithOrRiteIds);
+	}
+
+	private static HashSet<Province> GetProvincesOfFaithOrRite(
+		IEnumerable<Province> provinces,
+		Date date,
+		IReadOnlySet<string> faithOrRiteIds
+	) {
+		return provinces
+			.Where(province => IsProvinceOfFaithOrRite(province, date, faithOrRiteIds))
+			.ToHashSet();
+	}
+
+	private static bool IsProvinceOfFaithOrRite(Province province, Date date, IReadOnlySet<string> faithOrRiteIds) {
+		var faithId = province.GetFaithId(date);
+		if (!string.IsNullOrEmpty(faithId) && faithOrRiteIds.Contains(faithId)) {
+			return true;
+		}
+
+		var riteId = province.GetRiteId(date);
+		return !string.IsNullOrEmpty(riteId) && faithOrRiteIds.Contains(riteId);
+	}
+
+	internal static HashSet<string> GetFaithAndRiteIds(Religion religion, IEnumerable<Rite> allRites) {
+		var faithAndRiteIds = religion.Faiths.Select(faith => faith.Id).ToHashSet();
+		foreach (var rite in allRites) {
+			if (rite.FaithId is not null && faithAndRiteIds.Contains(rite.FaithId)) {
+				faithAndRiteIds.Add(rite.Id);
+			}
+		}
+
+		return faithAndRiteIds;
+	}
+
+	internal static string? GetPreferredChristianRiteId(Religion christianity, IEnumerable<Rite> allRites) {
+		var christianRites = allRites
+			.Where(rite => rite.FaithId is not null && christianity.Faiths.ContainsKey(rite.FaithId))
+			.ToList();
+		if (christianRites.Count == 0) {
+			return null;
+		}
+
+		// Some mods may define directly named replacement rites.
+		foreach (var riteId in christianReplacementRiteIds) {
+			if (christianRites.Exists(rite => rite.Id == riteId)) {
+				return riteId;
+			}
+		}
+
+		foreach (var faithId in christianReplacementFaithIds) {
+			if (!christianity.Faiths.TryGetValue(faithId, out var faith)) {
+				continue;
+			}
+
+			if (faith.MainRiteId is not null && christianRites.Exists(rite => rite.Id == faith.MainRiteId)) {
+				return faith.MainRiteId;
+			}
+
+			var faithRite = christianRites.Find(rite => rite.FaithId == faith.Id);
+			if (faithRite is not null) {
+				return faithRite.Id;
+			}
+		}
+
+		return christianRites[0].Id;
+	}
+
+	private string? GetParentFaithIdForRite(string riteId) {
+		return Religions.Rites.TryGetValue(riteId, out var rite) ? rite.FaithId : null;
+	}
+
+	private void ReplaceChristianProvinces(HashSet<Province> provinces, Religion christianity) {
+		var replacementRiteId = GetPreferredChristianRiteId(christianity, Religions.Rites);
+		if (replacementRiteId is not null) {
+			var parentFaithId = GetParentFaithIdForRite(replacementRiteId);
+			foreach (var province in provinces) {
+				province.SetRiteIdAndOverrideExistingEntries(replacementRiteId, parentFaithId);
+			}
+			return;
+		}
+
+		// Fallback for installations without any Christian rites.
+		var replacementFaithId = GetPreferredChristianFaithId(christianity);
+		foreach (var province in provinces) {
+			province.SetFaithIdAndOverrideExistingEntries(replacementFaithId);
+		}
+	}
+
+	internal static string GetPreferredChristianFaithId(Religion christianity) {
+		return christianReplacementFaithIds
+			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
+			.FirstOrDefault(faith => faith is not null)?.Id ?? christianity.Faiths.First().Id;
 	}
 
 	private void DetermineCK3BookmarkDate(Imperator.World irWorld, Configuration config) {
@@ -1060,9 +1175,8 @@ internal sealed class World {
 		}
 
 		var muslimFaiths = islam.Faiths;
-		var muslimProvinces = Provinces
-			.Where(p => p.GetFaithId(date) is string faithId && muslimFaiths.ContainsKey(faithId))
-			.ToHashSet();
+		var muslimFaithOrRiteIds = GetFaithAndRiteIds(islam, Religions.Rites);
+		var muslimProvinces = GetProvincesOfFaithOrRite(Provinces, date, muslimFaithOrRiteIds);
 
 		var regionToNewFaithMap = new List<KeyValuePair<string, string>> {
 			// Africa
@@ -1118,6 +1232,18 @@ internal sealed class World {
 			return;
 		}
 
+		var (candidateProvinces, candidateXs, candidateYs) = BuildClosestReligionCandidates(provincesOfReligion, date);
+		foreach (var province in provincesOfReligion.ToArray()) {
+			if (TryUseClosestReligion(province, candidateProvinces, candidateXs, candidateYs, date)) {
+				provincesOfReligion.Remove(province);
+			}
+		}
+	}
+
+	private (List<Province> Provinces, List<double> Xs, List<double> Ys) BuildClosestReligionCandidates(
+		HashSet<Province> provincesOfReligion,
+		Date date
+	) {
 		var provincePositions = MapData.ProvincePositions;
 
 		// Resolve candidate positions once into parallel arrays to avoid
@@ -1129,7 +1255,10 @@ internal sealed class World {
 			if (provincesOfReligion.Contains(candidate)) {
 				continue;
 			}
-			if (candidate.GetFaithId(date) is null || MapData.IsImpassable(candidate.Id)) {
+			if (candidate.GetFaithId(date) is null && candidate.GetRiteId(date) is null) {
+				continue;
+			}
+			if (MapData.IsImpassable(candidate.Id)) {
 				continue;
 			}
 			if (!provincePositions.TryGetValue(candidate.Id, out var candidatePosition)) {
@@ -1142,74 +1271,104 @@ internal sealed class World {
 			candidateYs.Add(candidatePosition.Y);
 		}
 
-		foreach (var province in provincesOfReligion.ToArray()) {
-			if (!provincePositions.TryGetValue(province.Id, out var provincePosition)) {
-				Logger.Warn($"Province {province.Id} has no position defined!");
+		return (candidateProvinces, candidateXs, candidateYs);
+	}
+
+	private bool TryUseClosestReligion(
+		Province province,
+		IReadOnlyList<Province> candidateProvinces,
+		IReadOnlyList<double> candidateXs,
+		IReadOnlyList<double> candidateYs,
+		Date date
+	) {
+		if (!MapData.ProvincePositions.TryGetValue(province.Id, out var provincePosition)) {
+			Logger.Warn($"Province {province.Id} has no position defined!");
+			return false;
+		}
+
+		Province? closestValidProvince = null;
+		double shortestDistanceSquared = double.MaxValue;
+		for (var i = 0; i < candidateProvinces.Count; ++i) {
+			var xDiff = provincePosition.X - candidateXs[i];
+			var yDiff = provincePosition.Y - candidateYs[i];
+			var distanceSquared = (xDiff * xDiff) + (yDiff * yDiff);
+			if (distanceSquared == 0 || distanceSquared >= shortestDistanceSquared) {
 				continue;
 			}
 
-			Province? closestValidProvince = null;
-			double shortestDistanceSquared = double.MaxValue;
-			for (var i = 0; i < candidateProvinces.Count; ++i) {
-				var xDiff = provincePosition.X - candidateXs[i];
-				var yDiff = provincePosition.Y - candidateYs[i];
-				var distanceSquared = (xDiff * xDiff) + (yDiff * yDiff);
-				if (distanceSquared == 0 || distanceSquared >= shortestDistanceSquared) {
-					continue;
-				}
+			shortestDistanceSquared = distanceSquared;
+			closestValidProvince = candidateProvinces[i];
+		}
+		if (closestValidProvince is null) {
+			return false;
+		}
 
-				shortestDistanceSquared = distanceSquared;
-				closestValidProvince = candidateProvinces[i];
-			}
-			if (closestValidProvince is null) {
-				continue;
-			}
-
+		var riteId = closestValidProvince.GetRiteId(date);
+		if (riteId is not null) {
+			var faithId = GetParentFaithIdForRite(riteId);
+			Logger.Debug($"Using rite \"{riteId}\" of closest province for province {province.Id}");
+			province.SetRiteIdAndOverrideExistingEntries(riteId, faithId);
+		} else {
 			var faithId = closestValidProvince.GetFaithId(date)!;
 			Logger.Debug($"Using faith \"{faithId}\" of closest province for province {province.Id}");
 			province.SetFaithIdAndOverrideExistingEntries(faithId);
-			provincesOfReligion.Remove(province);
 		}
+
+		return true;
 	}
 
 	private void UseNeighborProvincesToConvertProvincesOfReligion(HashSet<Province> provincesOfReligion, Date date) {
 		foreach (var province in provincesOfReligion.ToArray()) {
-			var neighborIds = MapData.GetNeighborProvinceIds(province.Id);
-			if (neighborIds.Count == 0) {
+			if (TryUseNeighborReligion(province, provincesOfReligion, date)) {
+				provincesOfReligion.Remove(province);
+			}
+		}
+	}
+
+	private bool TryUseNeighborReligion(Province province, HashSet<Province> provincesOfReligion, Date date) {
+		var neighborIds = MapData.GetNeighborProvinceIds(province.Id);
+		if (neighborIds.Count == 0) {
+			return false;
+		}
+
+		string? neighborFaithId = null;
+		string? neighborRiteId = null;
+		foreach (var neighborId in neighborIds) {
+			if (!Provinces.TryGetValue(neighborId, out var neighborProvince)) {
 				continue;
 			}
 
-			string? neighborFaithId = null;
-			foreach (var neighborId in neighborIds) {
-				if (!Provinces.TryGetValue(neighborId, out var neighborProvince)) {
-					continue;
-				}
-
-				if (provincesOfReligion.Contains(neighborProvince)) {
-					continue;
-				}
-
-				neighborFaithId = neighborProvince.GetFaithId(date);
-				if (neighborFaithId is not null) {
-					break;
-				}
-			}
-			if (neighborFaithId is null) {
+			if (provincesOfReligion.Contains(neighborProvince)) {
 				continue;
 			}
 
+			neighborFaithId = neighborProvince.GetFaithId(date);
+			neighborRiteId = neighborProvince.GetRiteId(date);
+			if (neighborFaithId is not null || neighborRiteId is not null) {
+				break;
+			}
+		}
+
+		if (neighborRiteId is not null) {
+			var faithId = GetParentFaithIdForRite(neighborRiteId);
+			Logger.Debug($"Using neighbor's rite \"{neighborRiteId}\" for province {province.Id}.");
+			province.SetRiteIdAndOverrideExistingEntries(neighborRiteId, faithId);
+			return true;
+		}
+
+		if (neighborFaithId is not null) {
 			Logger.Debug($"Using neighbor's faith \"{neighborFaithId}\" for province {province.Id}.");
 			province.SetFaithIdAndOverrideExistingEntries(neighborFaithId);
-			provincesOfReligion.Remove(province);
+			return true;
 		}
+
+		return false;
 	}
 	private void RemoveChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Removing Christianity from the map...");
 
-		var christianFaiths = christianity.Faiths;
-		var christianProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && christianFaiths.ContainsKey(faithId))
-			.ToHashSet();
+		var christianFaithOrRiteIds = GetFaithAndRiteIds(christianity, Religions.Rites);
+		var christianProvinces = GetProvincesOfFaithOrRite(Provinces, ck3BookmarkDate, christianFaithOrRiteIds);
 
 		UseNeighborProvincesToConvertProvincesOfReligion(christianProvinces, ck3BookmarkDate);
 		UseClosestProvincesToConvertProvincesOfReligion(christianProvinces, ck3BookmarkDate);
@@ -1224,37 +1383,15 @@ internal sealed class World {
 	private void ReplaceMiaphysiteChristianityWithNiceneChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Replacing Miaphysite Christianity with Nicene Christianity...");
 
-		HashSet<string> miaphysiteFaithIds = ["coptic", "armenian_apostolic"];
-		var miaphysiteProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && miaphysiteFaithIds.Contains(faithId))
-			.ToArray();
-
-		string[] replacementFaithIds = ["nicene", "chalcedonian", "orthodox", "catholic"];
-		var bestReplacementFaithId = replacementFaithIds
-			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
-			.FirstOrDefault(f => f is not null)?.Id ?? christianity.Faiths.First().Id;
-
-		foreach (var province in miaphysiteProvinces) {
-			province.SetFaithIdAndOverrideExistingEntries(bestReplacementFaithId);
-		}
+		var miaphysiteProvinces = GetMiaphysiteProvinces(Provinces, ck3BookmarkDate);
+		ReplaceChristianProvinces(miaphysiteProvinces, christianity);
 	}
 
 	private void ReplaceNestorianChristianityWithNiceneChristianity(Religion christianity, Date ck3BookmarkDate) {
 		Logger.Info("Replacing Nestorian Christianity with Nicene Christianity...");
 
-		HashSet<string> nestorianFaithIds = ["nestorian", "indian_catholic"]; // indian_catholic is from RoA
-		var nestorianProvinces = Provinces
-			.Where(p => p.GetFaithId(ck3BookmarkDate) is string faithId && nestorianFaithIds.Contains(faithId))
-			.ToArray();
-
-		string[] replacementFaithIds = ["nicene", "chalcedonian", "orthodox", "catholic"];
-		var bestReplacementFaithId = replacementFaithIds
-			.Select(id => christianity.Faiths.TryGetValue(id, out var faith) ? faith : null)
-			.FirstOrDefault(f => f is not null)?.Id ?? christianity.Faiths.First().Id;
-
-		foreach (var province in nestorianProvinces) {
-			province.SetFaithIdAndOverrideExistingEntries(bestReplacementFaithId);
-		}
+		var nestorianProvinces = GetNestorianProvinces(Provinces, ck3BookmarkDate);
+		ReplaceChristianProvinces(nestorianProvinces, christianity);
 	}
 
 	private void GenerateFillerHoldersForUnownedLands(Imperator.Provinces.ProvinceCollection irProvinces, CultureCollection cultures, Configuration config) {
@@ -1569,6 +1706,24 @@ internal sealed class World {
 		}
 	}
 
+	private static readonly HashSet<string> manichaeanFaithOrRiteIds = ["manichaean_faith", "manichean", "mingism"];
+	private static readonly HashSet<string> miaphysiteFaithOrRiteIds = ["miaphysitism", "miaphysite", "coptic", "coptic_rite", "antiochian_rite", "ethiopian_rite", "armenian_apostolic", "armenian_rite"];
+	private static readonly HashSet<string> nestorianFaithOrRiteIds = ["nestorian", "indian_catholic"];
+	// christian_faith is the vanilla Chalcedonian faith; nicene/chalcedonian come from TFE and are preferred when available.
+	private static readonly string[] christianReplacementFaithIds = ["nicene", "chalcedonian", "christian_faith", "orthodox", "catholic"];
+	private static readonly string[] christianReplacementRiteIds = ["nicene", "chalcedonian"];
+
+	// Imperator religion IDs that represent Christianity. A save may use only one of these instead of
+	// the generic "christianity" religion, so all of them must be recognized before Christianity is removed.
+	private static readonly HashSet<string> imperatorChristianReligionIds = new(StringComparer.OrdinalIgnoreCase) {
+		"christianity", "christian", "catholic", "orthodox", "apostolic", "arian", "arianist",
+		"coptic", "nestorian", "insular", "iconoclast",
+	};
+
+	// Imperator religion IDs that represent Islam. Keep in sync with the Islamic religions in religion_map.txt.
+	private static readonly HashSet<string> imperatorMuslimReligionIds = new(StringComparer.OrdinalIgnoreCase) {
+		"muslim", "islam", "ashari", "maturidi", "sunni", "shiite", "ismaili", "ibadi", "kharijite", "azariqa",
+	};
 	private readonly DeathReasonMapper deathReasonMapper = new();
 	private readonly DefiniteFormMapper definiteFormMapper = new(Path.Combine("configurables", "definite_form_names.txt"));
 	private readonly NicknameMapper nicknameMapper = new(Path.Combine("configurables", "nickname_map.txt"));

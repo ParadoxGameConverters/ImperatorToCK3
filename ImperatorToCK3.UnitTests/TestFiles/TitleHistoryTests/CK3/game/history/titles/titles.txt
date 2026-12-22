@@ -7,3 +7,22 @@ c_string_dev = {
 c_invalid_dev = {
 	800.1.1 = { change_development_level = high }
 }
+d_et_toledo = {
+	325.1.1 = {
+		holder = et_toledo_867_18
+		government = ecclesiastical_government
+		clerical_region = et_867_toledo_region
+	}
+	500.1.1 = { clerical_region = et_500_toledo_region }
+	800.1.1 = { clerical_region = et_867_toledo_region }
+	1178.1.1 = { clerical_region = et_1178_toledo_region }
+}
+d_et_eauze = {
+	879.1.1 = {
+		holder = 0
+		clerical_region = none
+	}
+}
+d_et_initial_region = {
+	clerical_region = et_initial_region
+}

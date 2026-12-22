@@ -16,6 +16,9 @@ internal sealed class SimpleHistoryField : IHistoryField {
 	private SortedDictionary<Date, List<KeyValuePair<string, object>>>? dateToEntriesDict;
 	public SortedDictionary<Date, List<KeyValuePair<string, object>>> DateToEntriesDict => dateToEntriesDict ??= [];
 
+	public bool HasInitialEntries => initialEntries is { Count: > 0 };
+	public bool HasDatedEntries => dateToEntriesDict is { Count: > 0 };
+
 	private readonly OrderedSet<string> setterKeywords;
 
 	public SimpleHistoryField(string fieldName, OrderedSet<string> setterKeywords, object? initialValue) {
@@ -43,9 +46,9 @@ internal sealed class SimpleHistoryField : IHistoryField {
 	}
 
 	private KeyValuePair<string, object>? GetLastEntry(Date? date) {
-		if (date is not null) {
+		if (date is not null && dateToEntriesDict is { Count: > 0 }) {
 			List<KeyValuePair<string, object>>? latestEntries = null;
-			foreach (var datedEntries in DateToEntriesDict) {
+			foreach (var datedEntries in dateToEntriesDict) {
 				if (datedEntries.Key > date.Value) {
 					break;
 				}
@@ -58,7 +61,7 @@ internal sealed class SimpleHistoryField : IHistoryField {
 			}
 		}
 
-		return InitialEntries.Count > 0 ? InitialEntries[^1] : null;
+		return initialEntries is { Count: > 0 } ? initialEntries[^1] : null;
 	}
 	public object? GetValue(Date? date) {
 		return GetLastEntry(date)?.Value;
@@ -92,7 +95,8 @@ internal sealed class SimpleHistoryField : IHistoryField {
 		}
 	}
 
-	public IEnumerable<KeyValuePair<string, object>> InitialEntriesForSerialization => InitialEntries.TakeLast(1);
+	public IEnumerable<KeyValuePair<string, object>> InitialEntriesForSerialization =>
+		initialEntries is { Count: > 0 } ? initialEntries.TakeLast(1) : [];
 
 	public IHistoryField Clone() => new SimpleHistoryField(this);
 }

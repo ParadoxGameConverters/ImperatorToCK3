@@ -1,4 +1,4 @@
-name: "Test"
+name: Build and test
 
 on:
   pull_request:
@@ -9,14 +9,15 @@ on:
   merge_group:
 
 concurrency:
-  group: ci-tests-${{ github.ref }}-1
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
 jobs:
-  test_and_check_coverage:
+  build_test_and_check_coverage:
     runs-on: [self-hosted, linux]
-    env:
-      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
     - uses: actions/checkout@v7
       with:
@@ -66,6 +67,14 @@ jobs:
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/global.json', '**/NuGet.Config', '**/nuget.config') }}
         restore-keys: |
           ${{ runner.os }}-nuget-
+    - name: "Build converter backend"
+      working-directory: ImperatorToCK3
+      run: |
+        dotnet build ${{ runner.environment == 'self-hosted' && '-m:16' || '' }}
+    - name: "Build docs generator"
+      working-directory: DocsGenerator
+      run: |
+        dotnet build ${{ runner.environment == 'self-hosted' && '-m:16' || '' }}
     - name: "Build tests"
       working-directory: ImperatorToCK3.UnitTests
       shell: pwsh
@@ -75,7 +84,7 @@ jobs:
       working-directory: ImperatorToCK3.UnitTests
       shell: pwsh
       run: |
-       dotnet test --no-build --coverlet --coverlet-output-format lcov --coverlet-file-prefix irtock3 -- --max-threads 16
+        dotnet test --no-build --coverlet --coverlet-output-format lcov --coverlet-file-prefix irtock3 -- --max-threads 16
     - name: "Locate coverage report"
       id: coverage_report
       shell: pwsh
@@ -97,55 +106,23 @@ jobs:
         format: lcov
         debug: true
 
-  test:
+  build_and_test:
     strategy:
       matrix:
         os: [[self-hosted, windows], macos-15]
     runs-on: ${{ matrix.os }}
-    env:
-      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
     - uses: actions/checkout@v7
       with:
         submodules: recursive
+    - name: "List installed dotnet SDKs"
+      if: runner.os == 'Windows'
+      run: dotnet --list-sdks
     - name: "Setup Dotnet for use with actions"
       if: ${{ runner.environment == 'github-hosted' }}
       uses: actions/setup-dotnet@v6
       with:
         global-json-file: global.json
-
-    - name: "Locate self-hosted dotnet"
-      if: ${{ runner.environment != 'github-hosted' && runner.os == 'Linux' }}
-      shell: bash
-      run: |
-        set -euo pipefail
-
-        if command -v dotnet >/dev/null 2>&1; then
-          echo "dotnet is already available on PATH"
-          exit 0
-        fi
-
-        for candidate in \
-          "$HOME/.dotnet" \
-          "/home/runner/.dotnet" \
-          "/home/runner2/.dotnet" \
-          "/usr/share/dotnet" \
-          "/usr/local/share/dotnet" \
-          "/opt/dotnet"; do
-          if [ -x "$candidate/dotnet" ]; then
-            echo "Found dotnet at $candidate"
-            export DOTNET_ROOT="$candidate"
-            export PATH="$candidate:$PATH"
-            echo "DOTNET_ROOT=$candidate" >> "$GITHUB_ENV"
-            echo "$candidate" >> "$GITHUB_PATH"
-            break
-          fi
-        done
-
-        if ! command -v dotnet >/dev/null 2>&1; then
-          echo "dotnet was not found in the expected installation locations." >&2
-          exit 1
-        fi
     - name: "Cache NuGet packages"
       uses: actions/cache@v6
       with:
@@ -153,6 +130,14 @@ jobs:
         key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/global.json', '**/NuGet.Config', '**/nuget.config') }}
         restore-keys: |
           ${{ runner.os }}-nuget-
+    - name: "Build converter backend"
+      working-directory: ImperatorToCK3
+      run: |
+        dotnet build ${{ runner.environment == 'self-hosted' && '-m:16' || '' }}
+    - name: "Build docs generator"
+      working-directory: DocsGenerator
+      run: |
+        dotnet build ${{ runner.environment == 'self-hosted' && '-m:16' || '' }}
     - name: "Build tests"
       working-directory: ImperatorToCK3.UnitTests
       run: |
@@ -160,4 +145,4 @@ jobs:
     - name: "Test"
       working-directory: ImperatorToCK3.UnitTests
       run: |
-       dotnet test --no-build -- --max-threads ${{ runner.environment == 'self-hosted' && '16' || 'default' }}
+        dotnet test --no-build -- --max-threads ${{ runner.environment == 'self-hosted' && '16' || 'default' }}

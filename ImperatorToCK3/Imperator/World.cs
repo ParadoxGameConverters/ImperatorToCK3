@@ -366,7 +366,7 @@ internal partial class World {
 		using var reader = new StreamReader(saveStream);
 		string content = reader.ReadToEnd();
 
-		// Remove everything prior to the first line contatining "Coat of arms:"
+		// Remove everything prior to the first line containing "Coat of arms:"
 		int startIndex = content.IndexOf("Coat of arms:", StringComparison.Ordinal);
 		if (startIndex == -1) {
 			Logger.Warn("No CoAs found in game log.");
@@ -682,6 +682,25 @@ internal partial class World {
 		pops.LoadPopsFromBloc(reader);
 		Logger.Info($"Loaded {pops.Count} pops.");
 		Logger.IncrementProgress();
+	}
+
+	/// <summary>
+	/// Returns whether any religion actually present in the save matches the predicate.
+	/// Reloaded mod files may define religions that are not used in the save, so checking
+	/// <see cref="Religions"/> alone can misdetect whether a religion exists in the game.
+	/// </summary>
+	public bool AnyReligionUsedInSave(Func<string?, bool> predicate) {
+		if (Characters.Any(character => predicate(character.Religion))) {
+			return true;
+		}
+		if (Countries.Any(country => predicate(country.Religion) ||
+		                            country.RulerTerms.Any(term => predicate(term.PreImperatorRuler?.Religion)))) {
+			return true;
+		}
+		if (Provinces.Any(province => predicate(province.ReligionId))) {
+			return true;
+		}
+		return pops.Any(pop => predicate(pop.Religion));
 	}
 
 	private void LoadJobs(BufferedReader reader) {

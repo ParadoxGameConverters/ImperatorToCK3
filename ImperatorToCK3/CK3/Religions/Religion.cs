@@ -10,7 +10,7 @@ using System.Text;
 namespace ImperatorToCK3.CK3.Religions;
 
 internal sealed class Religion : IIdentifiable<string>, IPDXSerializable {
-	// Defaults from CK3's NRigion defines.
+	// Defaults from CK3's NReligion defines.
 	public const int DefaultEminentHolySitesMax = 3;
 	public const int DefaultEminentHolySitesMin = 1;
 	public const int DefaultHolySitesMax = 9;

@@ -79,6 +79,10 @@ internal sealed class ReligionCollection : IdObjectCollection<string, Religion> 
 		Logger.IncrementProgress();
 	}
 
+	public IReadOnlyCollection<Deity> GetDeitiesForReligion(string religionId) {
+		return Deities.Where(deity => deity.ReligionId == religionId).ToArray();
+	}
+
 	private string? GetDeityIdForHolySiteId(ulong holySiteId) {
 		return holySiteIdToDeityIdDict.GetValueOrDefault(holySiteId);
 	}

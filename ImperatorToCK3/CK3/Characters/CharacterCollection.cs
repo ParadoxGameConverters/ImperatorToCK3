@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Collections;
 using commonItems.Localization;
 using ImperatorToCK3.CK3.Armies;
@@ -565,39 +565,123 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		// Members of landed dynasties will be preserved, unless dead and childless.
 		var dynastyIdsOfLandedCharacters = GetDynastyIdsOfLandedCharacters(landedCharacters, ck3BookmarkDate);
 
-		int i = 0;
-		var charactersToRemove = new List<Character>();
-		var parentIdsCache = new HashSet<string>();
-		do {
-			Logger.Debug($"Beginning iteration {i} of characters purge...");
-			++i;
+		// Precompute which candidates belong to landed dynasties. Candidates outside landed dynasties
+		// are always removed; candidates inside them are removed once no remaining character references
+		// them as a parent. Removing a candidate can make its parents childless, so this is a
+		// leaf-pruning fixed point. Processing it with a work queue avoids rescanning all characters
+		// on every generation of removals.
+		var candidatesById = new Dictionary<string, Character>(charactersToCheck.Length, StringComparer.Ordinal);
+		var candidateInLandedDynasty = new Dictionary<string, bool>(charactersToCheck.Length, StringComparer.Ordinal);
+		foreach (var character in charactersToCheck) {
+			candidatesById[character.Id] = character;
+			var dynastyId = character.GetDynastyId(ck3BookmarkDate);
+			candidateInLandedDynasty[character.Id] = dynastyId is not null && dynastyIdsOfLandedCharacters.Contains(dynastyId);
+		}
 
-			BuildCacheOfParentIds(parentIdsCache);
+		var candidateParentIds = new Dictionary<string, (string? MotherId, string? FatherId)>(charactersToCheck.Length, StringComparer.Ordinal);
+		var childReferencesById = new Dictionary<string, int>(StringComparer.Ordinal);
+		BuildParentReferenceCounts(candidatesById, candidateParentIds, childReferencesById);
 
-			DetermineCharactersToPurge(charactersToRemove, charactersToCheck, dynastyIdsOfLandedCharacters, parentIdsCache, ck3BookmarkDate);
-
-			var removedCharacterIds = new List<string>(charactersToRemove.Count);
-			foreach (var characterToRemove in charactersToRemove) {
-				removedCharacterIds.Add(characterToRemove.Id);
-			}
-			BulkRemove(removedCharacterIds);
-
-			Logger.Debug($"\tPurged {charactersToRemove.Count} unneeded characters in iteration {i}.");
-			if (charactersToRemove.Count > 0) {
-				var removedIds = new HashSet<string>(removedCharacterIds, StringComparer.Ordinal);
-				var filteredCharacters = new List<Character>(charactersToCheck.Length - removedIds.Count);
-				foreach (var character in charactersToCheck) {
-					if (!removedIds.Contains(character.Id)) {
-						filteredCharacters.Add(character);
-					}
-				}
-				charactersToCheck = [.. filteredCharacters];
-			}
-		} while (charactersToRemove.Count > 0);
+		var removedIds = FindCharactersToRemove(
+			charactersToCheck,
+			candidateInLandedDynasty,
+			candidateParentIds,
+			childReferencesById
+		);
+		RemovePurgedCharacters(charactersToCheck, removedIds);
 
 		// At this point we probably have many dynasties with no characters left.
 		// Let's purge them.
 		PurgeEmptyDynastyContainers(dynasties, houses, ck3BookmarkDate);
+	}
+
+	private void BuildParentReferenceCounts(
+		Dictionary<string, Character> candidatesById,
+		Dictionary<string, (string? MotherId, string? FatherId)> candidateParentIds,
+		Dictionary<string, int> childReferencesById
+	) {
+		// Number of remaining characters referencing each ID as a parent. A character referencing the
+		// same parent as both mother and father only counts once, matching the old HashSet cache.
+		foreach (var character in this) {
+			var motherId = character.MotherId;
+			var fatherId = character.FatherId;
+			if (candidatesById.ContainsKey(character.Id)) {
+				candidateParentIds[character.Id] = (motherId, fatherId);
+			}
+			if (motherId is not null) {
+				IncrementReferenceCount(childReferencesById, motherId);
+			}
+			if (fatherId is not null && fatherId != motherId) {
+				IncrementReferenceCount(childReferencesById, fatherId);
+			}
+		}
+
+		static void IncrementReferenceCount(Dictionary<string, int> counts, string parentId) {
+			counts[parentId] = counts.TryGetValue(parentId, out int count) ? count + 1 : 1;
+		}
+	}
+
+	private static HashSet<string> FindCharactersToRemove(
+		Character[] charactersToCheck,
+		Dictionary<string, bool> candidateInLandedDynasty,
+		Dictionary<string, (string? MotherId, string? FatherId)> candidateParentIds,
+		Dictionary<string, int> childReferencesById
+	) {
+		var removedIds = new HashSet<string>(StringComparer.Ordinal);
+		var queue = new Queue<string>();
+		foreach (var character in charactersToCheck) {
+			var id = character.Id;
+			if (!candidateInLandedDynasty[id]
+				|| !childReferencesById.TryGetValue(id, out int referenceCount)
+				|| referenceCount == 0) {
+				removedIds.Add(id);
+				queue.Enqueue(id);
+			}
+		}
+
+		while (queue.Count > 0) {
+			var removedId = queue.Dequeue();
+			var (motherId, fatherId) = candidateParentIds[removedId];
+			DecrementReferenceCountAndQueueIfChildless(motherId);
+			if (fatherId is not null && fatherId != motherId) {
+				DecrementReferenceCountAndQueueIfChildless(fatherId);
+			}
+		}
+
+		return removedIds;
+
+		void DecrementReferenceCountAndQueueIfChildless(string? parentId) {
+			if (parentId is null
+				|| removedIds.Contains(parentId)
+				|| !candidateInLandedDynasty.TryGetValue(parentId, out bool inLandedDynasty)
+				|| !inLandedDynasty
+				|| !childReferencesById.TryGetValue(parentId, out int count)) {
+				return;
+			}
+
+			count--;
+			childReferencesById[parentId] = count;
+			if (count == 0) {
+				removedIds.Add(parentId);
+				queue.Enqueue(parentId);
+			}
+		}
+	}
+
+	private void RemovePurgedCharacters(Character[] charactersToCheck, HashSet<string> removedIds) {
+		if (removedIds.Count == 0) {
+			return;
+		}
+
+		// Preserve collection order for the removal pass.
+		var removedCharacterIds = new List<string>(removedIds.Count);
+		foreach (var character in charactersToCheck) {
+			if (removedIds.Contains(character.Id)) {
+				removedCharacterIds.Add(character.Id);
+			}
+		}
+		BulkRemove(removedCharacterIds);
+		Logger.Debug($"Purged {removedCharacterIds.Count} unneeded characters.");
 	}
 
 	private (List<Character> landedCharacters, Character[] charactersToCheck) ClassifyCharactersForPurge(Title.LandedTitles titles, Date ck3BookmarkDate) {
@@ -635,44 +719,6 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		houses.PurgeUnneededHouses(this, ck3BookmarkDate);
 		dynasties.PurgeUnneededDynasties(this, houses, ck3BookmarkDate);
 		dynasties.FlattenDynastiesWithNoFounders(this, houses, ck3BookmarkDate);
-	}
-
-	private static void DetermineCharactersToPurge(List<Character> charactersToRemove, Character[] charactersToCheck,
-		HashSet<string> dynastyIdsOfLandedCharacters, HashSet<string> parentIdsCache, Date ck3BookmarkDate)
-	{
-		// See who can be removed.
-		charactersToRemove.Clear();
-		foreach (var character in charactersToCheck) {
-			// Does the character belong to a dynasty that holds or held titles?
-			var dynastyId = character.GetDynastyId(ck3BookmarkDate);
-			if (dynastyId is not null && dynastyIdsOfLandedCharacters.Contains(dynastyId)) {
-				// Is the character dead and childless? Purge.
-				if (!parentIdsCache.Contains(character.Id)) {
-					charactersToRemove.Add(character);
-				}
-
-				continue;
-			}
-
-			charactersToRemove.Add(character);
-		}
-	}
-
-	private void BuildCacheOfParentIds(HashSet<string> parentIdsCache)
-	{
-		// Build cache of all parent IDs.
-		parentIdsCache.Clear();
-		foreach (var character in this) {
-			var motherId = character.MotherId;
-			if (motherId is not null) {
-				parentIdsCache.Add(motherId);
-			}
-
-			var fatherId = character.FatherId;
-			if (fatherId is not null) {
-				parentIdsCache.Add(fatherId);
-			}
-		}
 	}
 
 	public void RemoveEmployerIdFromLandedCharacters(Title.LandedTitles titles, Date conversionDate) {
@@ -816,7 +862,6 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 
 		var titleHolderIds = titles.GetHolderIdsForAllTitlesExceptNobleFamilyTitles(ck3BookmarkDate);
 		var oldTitleHolders = new List<Character>();
-		var randomForCharactersWithoutTitles = new Random((int)randomSeed);
 		foreach (var character in this) {
 			if (character.BirthDate >= ck3BookmarkDate || character.DeathDate is not null || ck3BookmarkDate.DiffInYears(character.BirthDate) <= 60) {
 				continue;
@@ -826,7 +871,10 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 				oldTitleHolders.Add(character);
 			} else {
 				// For characters that don't hold any titles, just set up a death date.
-				SetUpDeathDateForCharacterWithoutTitles(character, irSaveDate, randomForCharactersWithoutTitles);
+				// Seed per character, so that the resulting dates don't depend on the order in which the
+				// characters happen to be enumerated (they are added by parallel conversion stages).
+				Random randomForCharacter = new(GetRandomSeedForCharacter(randomSeed, character.Id));
+				SetUpDeathDateForCharacterWithoutTitles(character, irSaveDate, randomForCharacter);
 			}
 		}
 
@@ -853,8 +901,103 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 			cultureIdToMaleNames[culture.Id] = [.. culture.MaleNames];
 		}
 
+		// Freeze the death dates before the parallel phase below. The successor loop reads the death dates
+		// of a character's children to decide whether a living child can inherit, and some of those
+		// children are old title holders whose death date is written by their own chain in another thread.
+		// Reading the live value would make the outcome depend on thread timing, which changed both the
+		// chosen successor and the number of generated successors between runs.
+		var deathDates = new Dictionary<string, Date?>(Count, StringComparer.Ordinal);
+		foreach (var character in this) {
+			deathDates[character.Id] = character.DeathDate;
+		}
+
 		// For title holders, generate successors and add them to title history.
-		Parallel.ForEach(oldTitleHolders, oldCharacter => GenerateSuccessorsForCharacter(oldCharacter, titlesByHolderId, cultureIdToMaleNames, irSaveDate, ck3BookmarkDate, randomSeed));
+		// A chain must not run concurrently with a chain it interacts with: when a title holder's living child
+		// is also an old title holder, the parent's chain writes that child's death date and adds children to
+		// it, while the child's own chain writes the same character. Two chains touching the same characters
+		// made the output depend on thread timing (a character's death date, and through it the number of
+		// generated successors, differed between runs).
+		// Chains that share no characters still run in parallel: connected groups are processed one group per
+		// worker, and within a group in a fixed order.
+		var oldTitleHolderIds = oldTitleHolders.Select(character => character.Id).ToFrozenSet(StringComparer.Ordinal);
+		var chainsByGroup = GroupInteractingTitleHolders(oldTitleHolders, oldTitleHolderIds);
+		Parallel.ForEach(chainsByGroup, group => {
+			foreach (var oldCharacter in group.OrderBy(character => character.Id, StringComparer.Ordinal)) {
+				GenerateSuccessorsForCharacter(oldCharacter, titlesByHolderId, cultureIdToMaleNames, deathDates, irSaveDate, ck3BookmarkDate, randomSeed);
+			}
+		});
+	}
+
+	/// <summary>
+	/// Groups the old title holders so that a character and its old title holder parents end up in the same
+	/// group. Chains within a group touch the same characters, so they have to be processed in order.
+	/// </summary>
+	private List<List<Character>> GroupInteractingTitleHolders(List<Character> oldTitleHolders, FrozenSet<string> oldTitleHolderIds) {
+		var neighboursById = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			neighboursById[oldCharacter.Id] = [];
+		}
+
+		foreach (var oldCharacter in oldTitleHolders) {
+			foreach (var parentId in new[] { oldCharacter.FatherId, oldCharacter.MotherId }) {
+				if (parentId is null || parentId == oldCharacter.Id || !oldTitleHolderIds.Contains(parentId)) {
+					continue;
+				}
+
+				neighboursById[oldCharacter.Id].Add(parentId);
+				neighboursById[parentId].Add(oldCharacter.Id);
+			}
+		}
+
+		var groups = new List<List<Character>>();
+		var charactersById = new Dictionary<string, Character>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			charactersById[oldCharacter.Id] = oldCharacter;
+		}
+
+		var visitedIds = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var oldCharacter in oldTitleHolders) {
+			if (!visitedIds.Add(oldCharacter.Id)) {
+				continue;
+			}
+
+			var group = new List<Character>();
+			var pendingIds = new Queue<string>();
+			pendingIds.Enqueue(oldCharacter.Id);
+			while (pendingIds.Count > 0) {
+				var currentId = pendingIds.Dequeue();
+				group.Add(charactersById[currentId]);
+				foreach (var neighbourId in neighboursById[currentId]) {
+					if (visitedIds.Add(neighbourId)) {
+						pendingIds.Enqueue(neighbourId);
+					}
+				}
+			}
+
+			groups.Add(group);
+		}
+
+		return groups;
+	}
+
+	/// <summary>
+	/// Derives a per-character seed from the save's random seed and the character id.
+	/// Hashing the id (rather than using string.GetHashCode, which is randomized per process) keeps
+	/// the seed stable between runs, and seeding per character keeps the results independent of the
+	/// order in which characters are enumerated.
+	/// </summary>
+	private static int GetRandomSeedForCharacter(ulong randomSeed, string characterId) {
+		const uint fnvOffsetBasis = 2166136261;
+		const uint fnvPrime = 16777619;
+		var hash = fnvOffsetBasis;
+		// Hashing and truncating to int are expected to wrap.
+		unchecked {
+			foreach (var character in characterId) {
+				hash = (hash ^ character) * fnvPrime;
+			}
+
+			return (int)(randomSeed ^ hash);
+		}
 	}
 
 	private static void SetUpDeathDateForCharacterWithoutTitles(Character oldCharacter, Date irSaveDate, Random random) {
@@ -879,7 +1022,8 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 	}
 
 	private void GenerateSuccessorsForCharacter(Character oldCharacter, Dictionary<string, List<Title>> titlesByHolderId,
-		Dictionary<string, string[]> cultureIdToMaleNames, Date irSaveDate, Date ck3BookmarkDate, ulong randomSeed)
+		Dictionary<string, string[]> cultureIdToMaleNames, Dictionary<string, Date?> deathDates, Date irSaveDate,
+		Date ck3BookmarkDate, ulong randomSeed)
 	{
 		// Get all titles held by the character.
 		var heldTitles = titlesByHolderId[oldCharacter.Id];
@@ -898,7 +1042,7 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		Date currentCharacterBirthDate = currentCharacter.BirthDate;
 		while (ck3BookmarkDate.DiffInYears(currentCharacterBirthDate) >= 90) {
 			// If the character has living male children, the oldest one will be the successor.
-			var successor = GetOldestLivingMaleChild(currentCharacter.Children);
+			var successor = GetOldestLivingMaleChild(currentCharacter.Children, deathDates);
 				
 			Date currentCharacterDeathDate;
 			Date successorBirthDate;
@@ -939,14 +1083,31 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		TransferCharacterGoldToTheirLivingSuccessor(oldCharacter, currentCharacter);
 	}
 
-	private static Character? GetOldestLivingMaleChild(IReadOnlyCollection<Character> children) {
+	/// <summary>
+	/// Returns the oldest living male child, breaking ties by id.
+	/// </summary>
+	/// <remarks>
+	/// The children are enumerated from a hash set, so their order is not stable. Sorting on the id keeps
+	/// the choice identical between runs even when two children share a birth date, and the frozen death
+	/// dates keep it independent of the order in which the parent and the child are processed.
+	/// </remarks>
+	internal static Character? GetOldestLivingMaleChild(IReadOnlyCollection<Character> children, Dictionary<string, Date?> deathDates) {
 		Character? oldestLivingMaleChild = null;
 		foreach (var child in children) {
-			if (child is {Female: true} || child.DeathDate is not null) {
+			if (child.Female) {
 				continue;
 			}
 
-			if (oldestLivingMaleChild is null || child.BirthDate < oldestLivingMaleChild.BirthDate) {
+			// Prefer the frozen death date: the live one may be written by another thread in this phase.
+			Date? deathDate = deathDates.TryGetValue(child.Id, out var frozenDeathDate) ? frozenDeathDate : child.DeathDate;
+			if (deathDate is not null) {
+				continue;
+			}
+
+			if (oldestLivingMaleChild is null
+				|| child.BirthDate < oldestLivingMaleChild.BirthDate
+				|| (child.BirthDate == oldestLivingMaleChild.BirthDate
+					&& string.CompareOrdinal(child.Id, oldestLivingMaleChild.Id) < 0)) {
 				oldestLivingMaleChild = child;
 			}
 		}
@@ -1062,22 +1223,48 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 		return maleNames;
 	}
 
-	internal void ConvertImperatorCharacterDNA(DNAFactory dnaFactory) {
+	internal void ConvertImperatorCharacterDNA(DNAFactory dnaFactory, int? maxDegreeOfParallelism = null) {
 		Logger.Info("Converting Imperator character DNA to CK3...");
+		var charactersToConvert = new List<(Character Character, Imperator.Characters.Character ImperatorCharacter, PortraitData PortraitData, Dictionary<string, DNAColorGeneValue> ColorDNAValues)>();
 		foreach (var character in this) {
 			if (character.ImperatorCharacter is null) {
 				continue;
 			}
-			
+
 			PortraitData? portraitData = character.ImperatorCharacter.PortraitData;
-			if (portraitData is not null) {
-				try {
-					character.DNA = dnaFactory.GenerateDNA(character.ImperatorCharacter, portraitData);
-				} catch (Exception e) {
-					Logger.Warn($"Failed to generate DNA for character {character.Id}: {e.Message}");
-				}
+			if (portraitData is null) {
+				continue;
+			}
+
+			try {
+				var colorDNAValues = dnaFactory.PrecomputeColorDNA(portraitData);
+				charactersToConvert.Add((character, character.ImperatorCharacter, portraitData, colorDNAValues));
+			} catch (Exception e) {
+				Logger.Warn($"Failed to generate DNA for character {character.Id}: {e.Message}");
 			}
 		}
+
+		void Convert((Character Character, Imperator.Characters.Character ImperatorCharacter, PortraitData PortraitData, Dictionary<string, DNAColorGeneValue> ColorDNAValues) item) {
+			try {
+				item.Character.DNA = dnaFactory.GenerateDNA(item.ImperatorCharacter, item.PortraitData, item.ColorDNAValues);
+			} catch (Exception e) {
+				Logger.Warn($"Failed to generate DNA for character {item.Character.Id}: {e.Message}");
+			}
+		}
+
+		int degree = maxDegreeOfParallelism ?? Math.Max(1, Environment.ProcessorCount - 1);
+		if (degree <= 1 || charactersToConvert.Count < 2) {
+			foreach (var item in charactersToConvert) {
+				Convert(item);
+			}
+			return;
+		}
+
+		Parallel.ForEach(
+			charactersToConvert,
+			new ParallelOptions { MaxDegreeOfParallelism = degree },
+			Convert
+		);
 	}
 
 	public void RemoveUndefinedTraits(TraitMapper traitMapper) {

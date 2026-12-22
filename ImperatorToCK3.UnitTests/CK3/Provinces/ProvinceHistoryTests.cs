@@ -101,6 +101,18 @@ public class ProvinceHistoryTests {
 	}
 
 	[Fact]
+	public void RiteIdCanBeSetAndOverrideExistingEntries() {
+		var province = new Province(1);
+		province.SetFaithId("old_faith", null);
+		province.SetRiteId("old_rite", ck3BookmarkDate);
+
+		province.SetRiteIdAndOverrideExistingEntries("new_rite", "new_faith");
+
+		Assert.Equal("new_rite", province.GetRiteId(ck3BookmarkDate));
+		Assert.Equal("new_faith", province.GetFaithId(ck3BookmarkDate));
+	}
+
+	[Fact]
 	public void BuildingsCanBeSetAndRetrieved() {
 		var province = new Province(1);
 

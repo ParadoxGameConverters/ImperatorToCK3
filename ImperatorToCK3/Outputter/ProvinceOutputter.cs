@@ -1,4 +1,3 @@
-﻿using commonItems.Serialization;
 using ImperatorToCK3.CK3.Provinces;
 using System.Text;
 
@@ -13,13 +12,12 @@ internal static class ProvinceOutputter {
 			province.History.Fields.Remove("rite");
 		}
 		
-		var serializedHistory = PDXSerializer.Serialize(province.History, indent: "\t");
-		if (string.IsNullOrWhiteSpace(serializedHistory.Trim())) {
+		var startLength = sb.Length;
+		sb.AppendLine($"{province.Id}={{");
+		if (!province.History.AppendSerialized(sb, "\t", withBraces: false)) {
+			sb.Length = startLength;
 			return;
 		}
-
-		sb.AppendLine($"{province.Id}={{");
-		sb.Append(serializedHistory);
 		sb.AppendLine("}");
 	}
 }

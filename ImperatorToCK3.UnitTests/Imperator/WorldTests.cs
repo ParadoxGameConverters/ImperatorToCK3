@@ -372,4 +372,57 @@ public sealed class WorldTests : IDisposable {
 		Exception? ex = Record.Exception(() => method!.Invoke(world, [tempFile, "warn"]));
 		Assert.Null(ex);
 	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_IgnoresReligionThatIsDefinedButUnused() {
+		world.Religions.AddOrReplace(new ImperatorToCK3.Imperator.Religions.Religion(
+			"christianity", new OrderedDictionary<string, double>()));
+
+		Assert.False(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_DetectsReligionOnCharacter() {
+		world.Characters.Add(new ImperatorToCK3.Imperator.Characters.Character(1) { Religion = "christianity" });
+
+		Assert.True(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_DetectsReligionOnCountry() {
+		var country = ImperatorToCK3.Imperator.Countries.Country.Parse(new BufferedReader("religion=christianity"), 1);
+		world.Countries.Add(country);
+
+		Assert.True(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_DetectsReligionOnPreImperatorRulerTerm() {
+		var country = ImperatorToCK3.Imperator.Countries.Country.Parse(new BufferedReader("tag=TST"), 1);
+		country.RulerTerms.Add(new ImperatorToCK3.Imperator.Countries.RulerTerm {
+			PreImperatorRuler = new ImperatorToCK3.Imperator.Countries.RulerTerm.PreImperatorRulerInfo {
+				Religion = "christianity"
+			}
+		});
+		world.Countries.Add(country);
+
+		Assert.True(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_DetectsReligionOnProvince() {
+		world.Provinces.Add(new ImperatorToCK3.Imperator.Provinces.Province(1) { ReligionId = "christianity" });
+
+		Assert.True(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
+
+	[Fact]
+	public void AnyReligionUsedInSave_DetectsReligionOnPop() {
+		var pops = (ImperatorToCK3.Imperator.Pops.PopCollection)typeof(World)
+			.GetField("pops", BindingFlags.Instance | BindingFlags.NonPublic)!
+			.GetValue(world)!;
+		pops.Add(new ImperatorToCK3.Imperator.Pops.Pop(1) { Religion = "christianity" });
+
+		Assert.True(world.AnyReligionUsedInSave(id => id == "christianity"));
+	}
 }

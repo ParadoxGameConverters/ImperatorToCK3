@@ -41,6 +41,7 @@ internal sealed class Faith : IIdentifiable<string>, IPDXSerializable {
 		localization = new(faithData.Localization);
 		detailsAttributes = new(faithData.DetailsAttributes);
 		attributes = [.. faithData.Attributes];
+		tenetSelectionPairs = [.. faithData.TenetSelectionPairs];
 
 		// Fixup for issue found in TFE: add reformed_icon if faith has unreformed_faith_doctrine.
 		if (DoctrineIds.Contains("unreformed_faith_doctrine") && !detailsAttributes.ContainsKey("reformed_icon")) {
@@ -71,8 +72,11 @@ internal sealed class Faith : IIdentifiable<string>, IPDXSerializable {
 	private readonly OrderedSet<string> holySiteIds;
 	private readonly HashSet<string> eminentHolySiteIds;
 	private readonly KeyValuePair<string, StringOfItem>[] attributes;
+	private readonly TenetSelectionPair[] tenetSelectionPairs;
 	private readonly OrderedDictionary<string, StringOfItem> detailsAttributes;
 	private readonly OrderedDictionary<string, StringOfItem> localization;
+
+	public IReadOnlyList<TenetSelectionPair> TenetSelectionPairs => tenetSelectionPairs;
 
 	/// <summary>
 	/// All holy sites of the faith, both regular and eminent.

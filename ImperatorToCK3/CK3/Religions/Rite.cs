@@ -17,10 +17,12 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 	public string? FaithId { get; private set; }
 	public Color? Color { get; private set; }
 	public OrderedSet<string> DoctrineIds { get; } = [];
+	public IReadOnlyList<TenetSelectionPair> TenetSelectionPairs => tenetSelectionPairs;
 
 	private readonly ReligionCollection religionCollection;
 	private readonly OrderedDictionary<string, StringOfItem> localization = [];
 	private readonly List<KeyValuePair<string, StringOfItem>> attributes = [];
+	private readonly List<TenetSelectionPair> tenetSelectionPairs = [];
 
 	public Rite(
 		string id,
@@ -42,6 +44,13 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 		});
 		parser.RegisterKeyword("tenets", reader => DoctrineIds.UnionWith(reader.GetStrings()));
 		parser.RegisterKeyword("doctrines", reader => DoctrineIds.UnionWith(reader.GetStrings()));
+		parser.RegisterKeyword("tenet_selection_pair", reader => {
+			var item = reader.GetStringOfItem();
+			var pair = FaithDataParser.ParseTenetSelectionPair(item);
+			if (pair is not null) {
+				tenetSelectionPairs.Add(pair);
+			}
+		});
 		parser.RegisterKeyword("localization", reader => {
 			var localizationParser = new Parser(implicitVariableHandling: true);
 			localizationParser.RegisterRegex(CommonRegexes.Catchall, (locReader, locKey) => {
@@ -55,11 +64,19 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 		parser.ParseStream(riteReader);
 	}
 
-	private Rite(string id, string faithId, Color? color, IEnumerable<string> doctrineIds, ReligionCollection religionCollection) {
+	private Rite(
+		string id,
+		string faithId,
+		Color? color,
+		IEnumerable<string> doctrineIds,
+		IEnumerable<TenetSelectionPair> tenetSelectionPairs,
+		ReligionCollection religionCollection
+	) {
 		Id = id;
 		FaithId = faithId;
 		Color = color;
 		DoctrineIds = doctrineIds.ToOrderedSet();
+		this.tenetSelectionPairs.AddRange(tenetSelectionPairs);
 		this.religionCollection = religionCollection;
 	}
 
@@ -68,7 +85,14 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 	/// The game would otherwise generate a dynamic rite with an unreferenceable key for the faith.
 	/// </summary>
 	public static Rite CreateMainlineRite(Faith faith) {
-		return new Rite(faith.Id, faith.Id, faith.Color, faith.DoctrineIds, faith.Religion.ReligionCollection);
+		return new Rite(
+			faith.Id,
+			faith.Id,
+			faith.Color,
+			faith.DoctrineIds,
+			faith.TenetSelectionPairs,
+			faith.Religion.ReligionCollection
+		);
 	}
 
 	public string Serialize(string indent, bool withBraces) {
@@ -98,6 +122,10 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 		sb.Append(contentIndent).AppendLine("}");
 
 		sb.AppendLine(PDXSerializer.Serialize(attributes, indent: contentIndent, withBraces: false));
+
+		foreach (var pair in tenetSelectionPairs) {
+			pair.AppendSerialized(sb, contentIndent);
+		}
 
 		if (withBraces) {
 			sb.Append(indent).Append('}');

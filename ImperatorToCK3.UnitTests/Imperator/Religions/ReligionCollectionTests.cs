@@ -68,6 +68,19 @@ public class ReligionCollectionTests {
 	}
 
 	[Fact]
+	public void GetDeitiesForReligionReturnsDeitiesInLoadOrder() {
+		var scriptValues = new ScriptValueCollection();
+		scriptValues.LoadScriptValues(imperatorModFS, new Defines());
+
+		var religions = new ReligionCollection(scriptValues);
+		religions.LoadDeities(imperatorModFS);
+
+		religions.GetDeitiesForReligion("roman_pantheon").Select(d => d.Id).Should().Equal("deity1", "deity2");
+		religions.GetDeitiesForReligion("judaism").Select(d => d.Id).Should().Equal("deity3");
+		religions.GetDeitiesForReligion("nonexistent_religion").Should().BeEmpty();
+	}
+
+	[Fact]
 	public void GetDeityForHolySiteIdReturnsCorrectDeityOrNullWhenIdIsNotFoundOrWhenDeityIsNotFound() {
 		var scriptValues = new ScriptValueCollection();
 		scriptValues.LoadScriptValues(imperatorModFS, new Defines());

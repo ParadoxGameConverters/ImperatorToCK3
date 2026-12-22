@@ -29,8 +29,12 @@ internal static class CharactersOutputter {
 
 		// Portrait modifiers need to be outputted before characters themselves,
 		// because while outputting the portrait modifiers we're adding character flags to character history.
+		// Order by id: the DNA output, the portrait modifier groups and the representative character picked
+		// for each group must not depend on the order in which characters were added to the collection
+		// (successors are added from parallel work).
 		var charactersWithDNA = characters.AsValueEnumerable()
 			.Where(c => c.DNA is not null)
+			.OrderBy(c => c.Id)
 			.ToImmutableList();
 		await OutputPortraitModifiers(outputPath, charactersWithDNA, ck3BookmarkDate, ck3ModFS);
 		

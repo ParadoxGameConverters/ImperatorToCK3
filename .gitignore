@@ -54,3 +54,6 @@ previous-problem-count.txt
 /AGENTS.md
 *.pyc
 /ImperatorToCK3.Benchmarks
+.github/copilot-instructions.md
+perf-ab-conversion.ps1
+determinism-check.ps1

@@ -5,8 +5,10 @@ on:
   release:
     types: [published]
 
+# Release and manual runs get a unique group, so a later run never cancels
+# a conversion test that is already running.
 concurrency:
-  group: ci-integration-${{ github.ref }}-1
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
