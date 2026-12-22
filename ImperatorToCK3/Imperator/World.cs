@@ -185,7 +185,7 @@ internal partial class World {
 		}
 
 		Logger.Info("Generating dynamic country coats of arms from saved seeds...");
-		foreach (var country in Countries.OrderBy(c => c.Id)) {
+		foreach (var country in Countries.OrderBy(static c => c.Id)) {
 			var cultureGroup = FindCultureGroup(country.PrimaryCulture);
 			CoaMapper.GenerateCoaForCountry(country, cultureGroup);
 		}
