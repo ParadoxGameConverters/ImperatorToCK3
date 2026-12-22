@@ -257,23 +257,11 @@ internal sealed class DynamicCoaGenerator {
 	}
 
 	private string? ResolveColorField(object? field, uint seed, CoaGenerationContext context, IReadOnlyDictionary<string, string?>? templateColors = null) {
-		if (field is string literal) {
-			if (templateColors is not null && templateColors.TryGetValue(literal, out var referencedString) && referencedString is not null) {
-				return referencedString;
-			}
-			return literal;
-		}
-		if (field is PdxScriptIdentifier literalId) {
-			if (templateColors is not null && templateColors.TryGetValue(literalId.Value, out var referenced) && referenced is not null) {
-				return referenced;
-			}
-			return literalId.Value;
+		if (TryResolveColorReference(field, templateColors, out var referenced)) {
+			return referenced;
 		}
 		if (field is PdxScriptListReference listRef) {
-			if (!colorLists.TryGetValue(listRef.Name, out var list)) {
-				return null;
-			}
-			return SelectString(list, seed, context);
+			return colorLists.TryGetValue(listRef.Name, out var list) ? SelectString(list, seed, context) : null;
 		}
 		if (field is PdxScriptBlock block) {
 			return SelectString(block, seed, context);
@@ -281,38 +269,26 @@ internal sealed class DynamicCoaGenerator {
 		return null;
 	}
 
+	private static bool TryResolveColorReference(object? field, IReadOnlyDictionary<string, string?>? templateColors, out string? value) {
+		value = field switch {
+			string literal => literal,
+			PdxScriptIdentifier literalId => literalId.Value,
+			_ => null,
+		};
+		if (value is null) {
+			return false;
+		}
+		if (templateColors is not null && templateColors.TryGetValue(value, out var referenced) && referenced is not null) {
+			value = referenced;
+		}
+		return true;
+	}
+
 	private string? SelectString(PdxScriptBlock weightedList, uint seed, CoaGenerationContext context) {
 		var entries = new List<(int Weight, string Value)>();
 		var children = new List<(PdxScriptBlock Block, int Weight)>();
-		foreach (var (key, value) in weightedList.Entries) {
-			if (key == "special_selection") {
-				if (value is PdxScriptBlock child) {
-					var childWeight = SumPositiveWeights(child);
-					children.Add((child, childWeight));
-				}
-				continue;
-			}
-			if (key is "trigger" or "__comparison__" or "__bare__") {
-				continue;
-			}
-			if (!TryParseWeight(key, out var weight) || value is PdxScriptBlock) {
-				continue;
-			}
-			if (value is string s) {
-				entries.Add((weight, s));
-			} else if (value is PdxScriptIdentifier id) {
-				entries.Add((weight, id.Value));
-			}
-		}
-
-		var weights = new List<int>();
-		weights.AddRange(entries.Select(e => e.Weight));
-		foreach (var (child, childWeight) in children) {
-			var trigger = child.Find("trigger") as PdxScriptBlock;
-			var active = trigger is null || EvaluateTriggerBlock(trigger, context);
-			weights.Add(active ? childWeight : 0);
-		}
-
+		CollectWeightedEntries(weightedList, entries, children);
+		var weights = BuildSelectionWeights(entries, children, context);
 		var index = PickWeightedIndex(weights, seed);
 		if (index < 0) {
 			return null;
@@ -326,13 +302,59 @@ internal sealed class DynamicCoaGenerator {
 		}
 		var childBlock = children[childIndex].Block;
 		// Nested selection uses the same seed, without the trigger entry.
+		return SelectString(RemoveTriggerEntries(childBlock), seed, context);
+	}
+
+	private static void CollectWeightedEntries(
+		PdxScriptBlock weightedList,
+		List<(int Weight, string Value)> entries,
+		List<(PdxScriptBlock Block, int Weight)> children
+	) {
+		foreach (var (key, value) in weightedList.Entries) {
+			if (key == "special_selection") {
+				if (value is PdxScriptBlock child) {
+					children.Add((child, SumPositiveWeights(child)));
+				}
+				continue;
+			}
+			if (key is "trigger" or "__comparison__" or "__bare__") {
+				continue;
+			}
+			if (!TryParseWeight(key, out var weight) || value is PdxScriptBlock) {
+				continue;
+			}
+			var stringValue = ValueAsString(value);
+			if (stringValue is not null) {
+				entries.Add((weight, stringValue));
+			}
+		}
+	}
+
+	private List<int> BuildSelectionWeights(
+		List<(int Weight, string Value)> entries,
+		List<(PdxScriptBlock Block, int Weight)> children,
+		CoaGenerationContext context
+	) {
+		var weights = entries.Select(e => e.Weight).ToList();
+		foreach (var (child, childWeight) in children) {
+			weights.Add(IsChildActive(child, context) ? childWeight : 0);
+		}
+		return weights;
+	}
+
+	private bool IsChildActive(PdxScriptBlock child, CoaGenerationContext context) {
+		var trigger = child.Find("trigger") as PdxScriptBlock;
+		return trigger is null || EvaluateTriggerBlock(trigger, context);
+	}
+
+	private static PdxScriptBlock RemoveTriggerEntries(PdxScriptBlock childBlock) {
 		var inner = new PdxScriptBlock();
 		foreach (var entry in childBlock.Entries) {
 			if (entry.Key != "trigger") {
 				inner.Entries.Add(entry);
 			}
 		}
-		return SelectString(inner, seed, context);
+		return inner;
 	}
 
 	private static int SumPositiveWeights(PdxScriptBlock block) {
@@ -479,42 +501,35 @@ internal sealed class DynamicCoaGenerator {
 		upperKey is "OR" or "NOR" or "AND" or "NAND" or "NOT";
 
 	private bool EvaluateLogicalOperator(string upperKey, object? value, CoaGenerationContext context) {
-		switch (upperKey) {
-			case "OR":
-				return value is PdxScriptBlock orBlock && BlockEntriesEvaluateTrue(orBlock, context);
-			case "NOR":
-				return value is PdxScriptBlock norBlock && !BlockEntriesEvaluateTrue(norBlock, context);
-			case "AND":
-				return value is PdxScriptBlock andBlock && EvaluateTriggerBlock(andBlock, context);
-			case "NAND":
-				return value is PdxScriptBlock nandBlock && !EvaluateTriggerBlock(nandBlock, context);
-			case "NOT":
-				return value is not PdxScriptBlock notBlock || !EvaluateTriggerBlock(notBlock, context);
-			default:
-				return false;
+		if (value is not PdxScriptBlock block) {
+			return upperKey == "NOT";
 		}
+		return upperKey switch {
+			"OR" => BlockEntriesEvaluateTrue(block, context),
+			"NOR" => !BlockEntriesEvaluateTrue(block, context),
+			"AND" => EvaluateTriggerBlock(block, context),
+			"NAND" => !EvaluateTriggerBlock(block, context),
+			"NOT" => !EvaluateTriggerBlock(block, context),
+			_ => false,
+		};
 	}
 
 	private bool EvaluateSimpleTrigger(string key, object? value, CoaGenerationContext context) {
-		switch (key.ToUpperInvariant()) {
-			case "COUNTRY_CULTURE_GROUP":
-				return StringEquals(context.CultureGroup, ValueAsString(value));
-			case "PRIMARY_CULTURE":
-				return StringEquals(context.PrimaryCulture, ValueAsString(value));
-			case "RELIGION":
-				return StringEquals(context.Religion, ValueAsString(value));
-			case "ROOT.COLOR":
-				return value is not PdxScriptBlock primaryColorBlock || EvaluateColorBlock(primaryColorBlock, context.PrimaryColor);
-			case "ROOT.COLOR1":
-				return value is not PdxScriptBlock color1Block || EvaluateColorBlock(color1Block, context.Color1 ?? context.PrimaryColor);
-			case "ROOT.COLOR2":
-				return value is not PdxScriptBlock color2Block || EvaluateColorBlock(color2Block, context.Color2 ?? context.PrimaryColor);
-			case "ROOT.COLOR3":
-				return value is not PdxScriptBlock color3Block || EvaluateColorBlock(color3Block, context.Color3 ?? context.PrimaryColor);
-			default:
-				return !scriptedTriggers.TryGetValue(key, out var scriptedTrigger) ||
-					EvaluateScriptedTrigger(value, scriptedTrigger, context);
-		}
+		return key.ToUpperInvariant() switch {
+			"COUNTRY_CULTURE_GROUP" => StringEquals(context.CultureGroup, ValueAsString(value)),
+			"PRIMARY_CULTURE" => StringEquals(context.PrimaryCulture, ValueAsString(value)),
+			"RELIGION" => StringEquals(context.Religion, ValueAsString(value)),
+			"ROOT.COLOR" => EvaluateRootColorTrigger(value, context.PrimaryColor, context),
+			"ROOT.COLOR1" => EvaluateRootColorTrigger(value, context.Color1 ?? context.PrimaryColor, context),
+			"ROOT.COLOR2" => EvaluateRootColorTrigger(value, context.Color2 ?? context.PrimaryColor, context),
+			"ROOT.COLOR3" => EvaluateRootColorTrigger(value, context.Color3 ?? context.PrimaryColor, context),
+			_ => !scriptedTriggers.TryGetValue(key, out var scriptedTrigger) ||
+				EvaluateScriptedTrigger(value, scriptedTrigger, context),
+		};
+	}
+
+	private bool EvaluateRootColorTrigger(object? value, CoaColor color, CoaGenerationContext context) {
+		return value is not PdxScriptBlock colorBlock || EvaluateColorBlock(colorBlock, color);
 	}
 
 	private bool BlockEntriesEvaluateTrue(PdxScriptBlock block, CoaGenerationContext context) {

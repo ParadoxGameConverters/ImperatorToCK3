@@ -95,28 +95,42 @@ internal static class PdxScriptParser {
 			return new PdxScriptListReference(Unquote(tokens[index - 1]));
 		}
 		if (token is "hsv" or "rgb" && index + 1 < tokens.Count && tokens[index + 1] == "{") {
-			index += 2;
-			var values = new List<float>();
-			while (index < tokens.Count && tokens[index] != "}" && values.Count < 3) {
-				if (float.TryParse(tokens[index], NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) {
-					values.Add(number);
-				}
-				++index;
-			}
-			while (index < tokens.Count && tokens[index] != "}") {
-				++index;
-			}
-			if (index < tokens.Count) {
-				++index;
-			}
-			while (values.Count < 3) {
-				values.Add(0);
-			}
-			return token == "hsv"
-				? (object)new PdxScriptHsvValue(values[0], values[1], values[2])
-				: new PdxScriptRgbValue(values[0], values[1], values[2]);
+			return ParseColor(token, tokens, ref index);
 		}
-		++index;
+		return ParseScalar(tokens, ref index);
+	}
+
+	private static object ParseColor(string kind, List<string> tokens, ref int index) {
+		index += 2;
+		var values = new List<float>();
+		while (index < tokens.Count && tokens[index] != "}" && values.Count < 3) {
+			if (float.TryParse(tokens[index], NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) {
+				values.Add(number);
+			}
+			++index;
+		}
+		index = SkipToClosingBrace(tokens, index);
+		FillMissingColorValues(values);
+		return kind == "hsv"
+			? new PdxScriptHsvValue(values[0], values[1], values[2])
+			: new PdxScriptRgbValue(values[0], values[1], values[2]);
+	}
+
+	private static int SkipToClosingBrace(List<string> tokens, int index) {
+		while (index < tokens.Count && tokens[index] != "}") {
+			++index;
+		}
+		return index < tokens.Count ? index + 1 : index;
+	}
+
+	private static void FillMissingColorValues(List<float> values) {
+		while (values.Count < 3) {
+			values.Add(0);
+		}
+	}
+
+	private static object ParseScalar(List<string> tokens, ref int index) {
+		var token = tokens[index++];
 		if (token.StartsWith('"') && token.EndsWith('"') && token.Length >= 2) {
 			return token[1..^1];
 		}
