@@ -84,7 +84,7 @@ internal sealed class World {
 		}
 	}
 
-	internal World(Imperator.World impWorld, Configuration config, Thread? irCoaExtractThread) {
+	internal World(Imperator.World impWorld, Configuration config) {
 		Logger.Info("*** Hello CK3, let's get painting. ***");
 
 		warMapper.DetectUnmappedWarGoals(impWorld.ModFS);
@@ -308,9 +308,6 @@ internal sealed class World {
 		DynastyHouses.LoadCK3Houses(ModFS);
 
 		GovernmentMapper governmentMapper = InitializeGovernmentMapper();
-
-		// Before we can import Imperator countries and governorships, the CoA extraction thread needs to finish.
-		irCoaExtractThread?.Join();
 
 		SuccessionLawMapper successionLawMapper = new("configurables/succession_law_map.liquid", liquidVariables);
 		List<KeyValuePair<Country, Dependency?>> countyLevelCountries = [];

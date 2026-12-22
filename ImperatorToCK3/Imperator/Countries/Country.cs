@@ -44,6 +44,7 @@ internal sealed partial class Country : IIdentifiable<ulong> {
 	}
 
 	public string Flag { get; private set; } = "";
+	public CountryCoaData? CoaData { get; private set; }
 	public CountryType CountryType { get; private set; } = CountryType.real;
 	public ulong? CapitalProvinceId { get; private set; }
 	public string? Government { get; private set; }

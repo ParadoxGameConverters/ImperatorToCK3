@@ -49,13 +49,6 @@ l_italian:
  BOOKMARKDATETIP: "Data Anno Domini del segnalibro di CK3 generato, non può essere anteriore alla data Anno Domini del salvataggio di Imperator. Lascia vuoto per usare come predefinito la data attuale del salvataggio di Imperator."
  BOOKMARKDATETIP2: "Data Anno Domini del segnalibro di CK3 generato, non può essere anteriore alla data Anno Domini del salvataggio di Imperator. Lascia vuoto per usare come predefinito la data attuale del salvataggio di Imperator."
 
- SKIP_DYNAMIC_COA_EXTRACTION: "L'estrazione dei CoA generati dal gioco dovrebbe essere saltata?"
- SKIP_DYNAMIC_COA_EXTRACTION_TIP: "Se il convertitore dovrebbe avviare Imperator per estrarre automaticamente tutte le bandiere generate dal gioco."
- SKIP_DYNAMIC_COA_EXTRACTION_NO: "No"
- SKIP_DYNAMIC_COA_EXTRACTION_NO_TIP: "Il convertitore avvierà Imperator per estrarre tutte le bandiere generate dal gioco."
- SKIP_DYNAMIC_COA_EXTRACTION_YES: "Sì"
- SKIP_DYNAMIC_COA_EXTRACTION_YES_TIP: "Il convertitore non avvierà Imperator per estrarre tutte le bandiere generate dal gioco."
-
  SKIP_HOLDING_OWNERS_IMPORT: "L'importazione dei proprietari di possedimenti dovrebbe essere saltata?"
  SKIP_HOLDING_OWNERS_IMPORT_TIP: "Se il convertitore dovrebbe importare i proprietari di possedimenti di Imperator come baroni e conti."
  SKIP_HOLDING_OWNERS_IMPORT_NO: "No"

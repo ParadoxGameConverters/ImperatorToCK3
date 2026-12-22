@@ -49,13 +49,6 @@ l_french:
  BOOKMARKDATETIP: "Date Anno Domini du repère CK3 généré, ne peut pas être antérieure à la date Anno Domini de la sauvegarde d'Imperator. Laissez vide pour utiliser par défaut la date actuelle de la sauvegarde d'Imperator."
  BOOKMARKDATETIP2: "Date Anno Domini du repère CK3 généré, ne peut pas être antérieure à la date Anno Domini de la sauvegarde d'Imperator. Laissez vide pour utiliser par défaut la date actuelle de la sauvegarde d'Imperator."
 
- SKIP_DYNAMIC_COA_EXTRACTION: "L'extraction des CoA générées par le jeu doit-elle être ignorée ?"
- SKIP_DYNAMIC_COA_EXTRACTION_TIP: "Si le convertisseur doit lancer Imperator pour extraire automatiquement tous les drapeaux générés par le jeu."
- SKIP_DYNAMIC_COA_EXTRACTION_NO: "Non"
- SKIP_DYNAMIC_COA_EXTRACTION_NO_TIP: "Le convertisseur lancera Imperator pour extraire tous les drapeaux générés par le jeu."
- SKIP_DYNAMIC_COA_EXTRACTION_YES: "Oui"
- SKIP_DYNAMIC_COA_EXTRACTION_YES_TIP: "Le convertisseur ne lancera pas Imperator pour extraire tous les drapeaux générés par le jeu."
-
  SKIP_HOLDING_OWNERS_IMPORT: "L'importation des propriétaires de domaines doit-elle être ignorée ?"
  SKIP_HOLDING_OWNERS_IMPORT_TIP: "Si le convertisseur doit importer les propriétaires de domaines d'Imperator comme barons et comtes."
  SKIP_HOLDING_OWNERS_IMPORT_NO: "Non"

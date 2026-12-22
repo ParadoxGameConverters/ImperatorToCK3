@@ -267,8 +267,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 
 	private void DetermineCoAFromImperator(Country irCountry, CoaMapper coaMapper, Configuration config) {
 		if (IsCreatedFromImperator || !config.UseCK3Flags) {
-			bool warnIfMissing = !config.SkipDynamicCoAExtraction;
-			CoA = coaMapper.GetCoaForFlagName(irCountry.Flag, warnIfMissing);
+			CoA = coaMapper.GetCoaForFlagName(irCountry.Flag, warnIfMissing: true);
 		}
 	}
 

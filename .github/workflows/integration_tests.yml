@@ -65,7 +65,6 @@ jobs:
         echo 'CK3directory = "C:\Program Files (x86)\Steam\steamapps\common\Crusader Kings III"' >> configuration.txt
         echo 'targetGameModPath = "C:\Users\Administrator\Documents\Paradox Interactive\Crusader Kings III\mod"' >> configuration.txt
         echo 'SaveGame = "../../save.rome"' >> configuration.txt
-        echo 'SkipDynamicCoAExtraction = yes' >> configuration.txt
         echo 'output_name = "test_save"' >> configuration.txt
         cat configuration.txt
     - name: "Run conversion"
