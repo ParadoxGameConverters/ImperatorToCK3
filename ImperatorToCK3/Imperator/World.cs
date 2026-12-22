@@ -93,7 +93,7 @@ internal partial class World {
 		Logger.IncrementProgress();
 
 		ParseSave(config, converterVersion);
-		GenerateDynamicCoatsOfArms(config);
+		GenerateDynamicCoatsOfArms();
 		
 		// Throw exceptions if any important data is missing.
 		if (ModFS is null) {
@@ -178,10 +178,7 @@ internal partial class World {
 		Logger.IncrementProgress();
 	}
 
-	private void GenerateDynamicCoatsOfArms(Configuration config) {
-		if (config.SkipDynamicCoAExtraction) {
-			return;
-		}
+	private void GenerateDynamicCoatsOfArms() {
 		if (!CoaMapper.HasDynamicGenerator) {
 			Logger.Warn("Dynamic CoA templates are unavailable; skipping generation of game-defined country CoAs.");
 			return;
