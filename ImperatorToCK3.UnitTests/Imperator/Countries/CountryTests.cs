@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Colors;
 using commonItems.Mods;
 using ImperatorToCK3.Imperator.Countries;
@@ -300,5 +300,4 @@ public class CountryTests {
 		Assert.Equal((ulong)1068, country.CoaData.Identity);
 		Assert.Equal(unchecked((uint)-1061840653), country.CoaData.Seed);
 	}
-
 }

@@ -410,13 +410,13 @@ internal sealed class DynamicCoaGenerator {
 			uint h1 = seed;
 			var blockCount = data.Length / 4;
 			for (var i = 0; i < blockCount; ++i) {
-				var k1 = (uint)(data[i * 4] | (data[i * 4 + 1] << 8) | (data[i * 4 + 2] << 16) | (data[i * 4 + 3] << 24));
+				var k1 = (uint)(data[i * 4] | (data[(i * 4) + 1] << 8) | (data[(i * 4) + 2] << 16) | (data[(i * 4) + 3] << 24));
 				k1 *= c1;
 				k1 = (k1 << 15) | (k1 >> 17);
 				k1 *= c2;
 				h1 ^= k1;
 				h1 = (h1 << 13) | (h1 >> 19);
-				h1 = h1 * 5 + 0xe6546b64u;
+				h1 = (h1 * 5) + 0xe6546b64u;
 			}
 			uint tail = 0;
 			var tailIndex = blockCount * 4;

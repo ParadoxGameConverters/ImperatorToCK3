@@ -117,7 +117,7 @@ internal static class PdxScriptParser {
 				: new PdxScriptRgbValue(values[0], values[1], values[2]);
 		}
 		++index;
-		if (token.StartsWith("\"", StringComparison.Ordinal) && token.EndsWith("\"", StringComparison.Ordinal) && token.Length >= 2) {
+		if (token.StartsWith('"') && token.EndsWith('"') && token.Length >= 2) {
 			return token[1..^1];
 		}
 		if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) {

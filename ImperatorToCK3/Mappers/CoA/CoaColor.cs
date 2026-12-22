@@ -16,11 +16,11 @@ internal readonly record struct CoaColor(float R, float G, float B, bool IsHsv) 
 		float h = 0;
 		if (delta > 0) {
 			if (max == r) {
-				h = (g - b) / delta % 6;
+				h = ((g - b) / delta) % 6;
 			} else if (max == g) {
-				h = (b - r) / delta + 2;
+				h = ((b - r) / delta) + 2;
 			} else {
-				h = (r - g) / delta + 4;
+				h = ((r - g) / delta) + 4;
 			}
 			h /= 6;
 			if (h < 0) {

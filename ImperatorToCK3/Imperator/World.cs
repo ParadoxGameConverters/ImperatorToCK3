@@ -157,7 +157,6 @@ internal partial class World {
 		parser.RegisterKeyword("armies", LoadArmies);
 		parser.RegisterKeyword("country", reader => {
 			LoadCountries(reader);
-			
 		});
 		parser.RegisterKeyword("population", LoadPops);
 		parser.RegisterKeyword("diplomacy", LoadDiplomacy);
