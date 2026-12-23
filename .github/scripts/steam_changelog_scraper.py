@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 
 class TextExtractor(HTMLParser):
     def __init__(self):
+        """Initialize the extractor with no collected text and no skipped tags."""
         super().__init__()
         self.parts = []
         self.skip_depth = 0

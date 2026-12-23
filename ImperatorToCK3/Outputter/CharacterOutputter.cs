@@ -1,5 +1,4 @@
 ﻿using commonItems;
-using commonItems.Serialization;
 using System.Globalization;
 using System.Text;
 using Character = ImperatorToCK3.CK3.Characters.Character;
@@ -38,7 +37,7 @@ internal static class CharacterOutputter {
 		}
 
 		// Output history.
-		sb.Append(PDXSerializer.Serialize(character.History, "\t"));
+		character.History.AppendSerialized(sb, "\t", withBraces: false);
 
 		WritePregnancies(sb, character);
 		WritePrisoners(sb, character, conversionDate);

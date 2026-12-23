@@ -40,16 +40,23 @@ internal sealed partial class Title {
 	// Since titles are nested according to hierarchy we do this recursively.
 	internal sealed class LandedTitles : TitleCollection {
 		public Dictionary<string, object> Variables { get; } = [];
+		internal TitleTypeCollection TitleTypes { get; } = new();
 
-		public IEnumerable<Title> Counties => this.Where(t => t.Rank == TitleRank.county);
 		public FrozenSet<ulong> CapitalBaronyProvinceIds => field ??= this
 			.Where(t => t.CapitalBaronyProvinceId.HasValue)
 			.Select(t => t.CapitalBaronyProvinceId!.Value)
 			.ToFrozenSet();
 		private Dictionary<ulong, Title>? countyByProvinceId;
 
+		private readonly System.Threading.Lock cacheLock = new();
+		private FrozenDictionary<string, ImmutableArray<Title>>? titlesByType;
+		private ImmutableArray<Title>[]? titlesByRank;
+		private int cachedTitleCount = -1;
+
 		public void LoadTitles(ModFilesystem ck3ModFS, CK3LocDB ck3LocDB, ColorFactory colorFactory) {
 			Logger.Info("Loading landed titles...");
+
+			TitleTypes.LoadFrom(ck3ModFS);
 
 			var parser = new Parser(implicitVariableHandling: false);
 			RegisterKeys(parser, colorFactory);
@@ -63,6 +70,88 @@ internal sealed partial class Title {
 			CleanUpTitlesHavingInvalidCapitalCounties();
 
 			Logger.IncrementProgress();
+		}
+
+		public ImmutableArray<Title> Counties => GetTitlesOfRank(TitleRank.county);
+		public ImmutableArray<Title> Baronies => GetTitlesOfRank(TitleRank.barony);
+		public ImmutableArray<Title> Duchies => GetTitlesOfRank(TitleRank.duchy);
+		public ImmutableArray<Title> Kingdoms => GetTitlesOfRank(TitleRank.kingdom);
+		public ImmutableArray<Title> Empires => GetTitlesOfRank(TitleRank.empire);
+		public ImmutableArray<Title> Hegemonies => GetTitlesOfRank(TitleRank.hegemony);
+
+		public ImmutableArray<Title> GetTitlesOfRank(TitleRank rank) {
+			return GetTitlesByRank()[(int)rank];
+		}
+
+		public ImmutableArray<Title> GetTitlesOfType(string typeId) {
+			if (string.IsNullOrEmpty(typeId)) {
+				return [];
+			}
+			return GetTitlesByType().TryGetValue(typeId, out var titles) ? titles : [];
+		}
+
+		public ImmutableArray<Title> DefaultStaticTitles => GetTitlesOfType(TitleTypeCollection.DefaultStaticId);
+		public ImmutableArray<Title> DefaultDynamicTitles => GetTitlesOfType(TitleTypeCollection.DefaultDynamicId);
+		public ImmutableArray<Title> MercenaryCompanies => GetTitlesOfType(TitleTypeCollection.MercenaryCompanyId);
+		public ImmutableArray<Title> HolyOrders => GetTitlesOfType(TitleTypeCollection.HolyOrderId);
+		public ImmutableArray<Title> LandlessAdventurers => GetTitlesOfType(TitleTypeCollection.LandlessAdventurerId);
+		public ImmutableArray<Title> NobleFamilies => GetTitlesOfType(TitleTypeCollection.NobleFamilyId);
+		public ImmutableArray<Title> CardinalTitles => GetTitlesOfType(TitleTypeCollection.CardinalId);
+		public ImmutableArray<Title> EcclesiasticalTitles => GetTitlesOfType(TitleTypeCollection.EcclesiasticalId);
+
+		internal void InvalidateCaches() {
+			lock (cacheLock) {
+				titlesByType = null;
+				titlesByRank = null;
+				cachedTitleCount = -1;
+			}
+		}
+
+		private FrozenDictionary<string, ImmutableArray<Title>> GetTitlesByType() {
+			lock (cacheLock) {
+				if (titlesByType is not null && cachedTitleCount == Count) {
+					return titlesByType;
+				}
+
+				var builders = new Dictionary<string, ImmutableArray<Title>.Builder>(StringComparer.Ordinal);
+				foreach (var title in this) {
+					if (!builders.TryGetValue(title.Type, out var builder)) {
+						builder = ImmutableArray.CreateBuilder<Title>();
+						builders[title.Type] = builder;
+					}
+					builder.Add(title);
+				}
+				titlesByType = builders.ToFrozenDictionary(
+					pair => pair.Key,
+					pair => pair.Value.ToImmutable(),
+					StringComparer.Ordinal
+				);
+				cachedTitleCount = Count;
+				return titlesByType;
+			}
+		}
+
+		private ImmutableArray<Title>[] GetTitlesByRank() {
+			lock (cacheLock) {
+				if (titlesByRank is not null && cachedTitleCount == Count) {
+					return titlesByRank;
+				}
+
+				var builders = new ImmutableArray<Title>.Builder[Enum.GetValues<TitleRank>().Length];
+				for (int i = 0; i < builders.Length; i++) {
+					builders[i] = ImmutableArray.CreateBuilder<Title>();
+				}
+				foreach (var title in this) {
+					builders[(int)title.Rank].Add(title);
+				}
+				var snapshot = new ImmutableArray<Title>[builders.Length];
+				for (int i = 0; i < builders.Length; i++) {
+					snapshot[i] = builders[i].ToImmutable();
+				}
+				titlesByRank = snapshot;
+				cachedTitleCount = Count;
+				return titlesByRank;
+			}
 		}
 
 		private void MakeSureEveryCountyHasAnAdjective(CK3LocDB ck3LocDB) {
@@ -103,7 +192,8 @@ internal sealed partial class Title {
 		private void CleanUpTitlesHavingInvalidCapitalCounties() {
 			// Cleanup for titles having invalid capital counties.
 			var validTitleIds = this.Select(t => t.Id).ToFrozenSet();
-			var placeholderCountyId = validTitleIds.Order().FirstOrDefault(t => t.StartsWith("c_"));
+			var placeholderCountyId = validTitleIds.Order(StringComparer.Ordinal).FirstOrDefault(t =>
+				t.StartsWith("c_", StringComparison.Ordinal) || t.StartsWith("x_c_", StringComparison.Ordinal));
 			if (placeholderCountyId is null) {
 				Logger.Warn("No county title found to use as placeholder capital!");
 				return;
@@ -222,7 +312,39 @@ internal sealed partial class Title {
 
 			var newTitle = new Title(this, id);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
+		}
+
+		public override void Add(Title obj) {
+			base.Add(obj);
+			InvalidateCaches();
+		}
+
+		public override void AddOrReplace(Title obj) {
+			base.AddOrReplace(obj);
+			InvalidateCaches();
+		}
+
+		public override bool TryAdd(Title obj) {
+			var added = base.TryAdd(obj);
+			if (added) {
+				InvalidateCaches();
+			}
+			return added;
+		}
+
+		public new void Clear() {
+			base.Clear();
+			InvalidateCaches();
+		}
+
+		public new int RemoveAll(Func<Title, bool> predicate) {
+			var removedCount = base.RemoveAll(predicate);
+			if (removedCount > 0) {
+				InvalidateCaches();
+			}
+			return removedCount;
 		}
 
 		internal Title Add(
@@ -266,6 +388,7 @@ internal sealed partial class Title {
 				enabledCK3Dlcs
 			);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
 		}
 
@@ -298,6 +421,7 @@ internal sealed partial class Title {
 				config
 			);
 			dict[newTitle.Id] = newTitle;
+			InvalidateCaches();
 			return newTitle;
 		}
 		public override void Remove(string titleId) {
@@ -310,7 +434,9 @@ internal sealed partial class Title {
 				}
 			}
 
-			dict.Remove(titleId);
+			if (dict.Remove(titleId)) {
+				InvalidateCaches();
+			}
 		}
 
 		private void RemoveTitleFromDeFactoRelationships(Title titleToErase) {
@@ -466,7 +592,13 @@ internal sealed partial class Title {
 						return false;
 					}
 
-					char rankChar = valueStr[0];
+					var rankId = Title.StripDynamicPrefix(valueStr);
+					if (rankId.Length == 0) {
+						Logger.Warn($"Removing invalid rank liege entry from {title.Id}: {valueStr}");
+						return true;
+					}
+
+					char rankChar = rankId[0];
 					if (!validRankChars.Contains(rankChar)) {
 						Logger.Warn($"Removing invalid rank liege entry from {title.Id}: {valueStr}");
 						return true;
@@ -1074,11 +1206,11 @@ internal sealed partial class Title {
 
 				// Check if the title has "landless = yes" attribute.
 				// If it does, it should be always kept.
-				var id = title.Id;
-				if (this[id].Landless) {
+				if (title.Landless) {
 					continue;
 				}
 
+				var id = title.Id;
 				if (title.IsCreatedFromImperator) {
 					removedGeneratedTitles.Add(id);
 					Remove(id);
@@ -1156,7 +1288,7 @@ internal sealed partial class Title {
 			return totalCount == 0 || outsideCount * 2 > totalCount;
 		}
 
-		private void SetDeJureKingdoms(CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, ProvinceMapper provinceMapper) {
+		private void SetDeJureKingdoms(CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, ProvinceMapper provinceMapper, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			Logger.Info("Setting de jure kingdoms...");
 
 			var duchies = this.Where(t => t.Rank == TitleRank.duchy).ToFrozenSet();
@@ -1169,7 +1301,7 @@ internal sealed partial class Title {
 
 				// If capital county belongs to an empire and contains the empire's capital,
 				// create a kingdom from the duchy and make the empire a de jure liege of the kingdom.
-				var capitalEmpireRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate);
+				var capitalEmpireRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate, titlesByHolderId);
 				var duchyCounties = duchy.GetDeJureVassalsAndBelow("c").Values;
 				if (capitalEmpireRealm is not null && duchyCounties.Any(c => c.Id.Equals(capitalEmpireRealm.CapitalCountyId, StringComparison.Ordinal))) {
 					duchy.DeJureLiege = CreateKingdomFromDuchy(duchy, capitalEmpireRealm, ck3LocDB);
@@ -1177,14 +1309,14 @@ internal sealed partial class Title {
 				}
 				
 				// If capital county belongs to a kingdom, make the kingdom a de jure liege of the duchy.
-				var capitalKingdomRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate);
+				var capitalKingdomRealm = duchy.CapitalCounty?.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate, titlesByHolderId);
 				if (capitalKingdomRealm is not null) {
 					duchy.DeJureLiege = capitalKingdomRealm;
 					continue;
 				}
 
 				// Otherwise, use the kingdom that owns the biggest percentage of the duchy.
-				var kingdomByLargestLandShare = GetKingdomByLargestLandShare(duchyCounties, ck3BookmarkDate);
+				var kingdomByLargestLandShare = GetKingdomByLargestLandShare(duchyCounties, ck3BookmarkDate, titlesByHolderId);
 				if (kingdomByLargestLandShare is not null) {
 					duchy.DeJureLiege = kingdomByLargestLandShare;
 				}
@@ -1225,10 +1357,10 @@ internal sealed partial class Title {
 			return kingdom;
 		}
 
-		private Title? GetKingdomByLargestLandShare(IEnumerable<Title> duchyCounties, Date ck3BookmarkDate) {
+		private Title? GetKingdomByLargestLandShare(IEnumerable<Title> duchyCounties, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			var kingdomRealmShares = new Dictionary<string, int>();
 			foreach (var county in duchyCounties) {
-				var kingdomRealm = county.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate);
+				var kingdomRealm = county.GetRealmOfRank(TitleRank.kingdom, ck3BookmarkDate, titlesByHolderId);
 				if (kingdomRealm is null) {
 					continue;
 				}
@@ -1244,16 +1376,16 @@ internal sealed partial class Title {
 			return this[biggestShare.Key];
 		}
 
-		private void SetDeJureEmpiresAndHegemonies(CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds) {
+		private void SetDeJureEmpiresAndHegemonies(CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, Date ck3BookmarkDate, FrozenSet<string> protectedKingdomIds, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			Logger.Info("Setting de jure empires...");
 			var deJureKingdoms = GetDeJureKingdoms();
 			var mutableDeJureKingdoms = deJureKingdoms
 				.Where(k => !KingdomShouldKeepExistingDeJureSetup(k, protectedKingdomIds))
 				.ToImmutableArray();
 			
-			TryToAssignKingdomsToExistingEmpires(mutableDeJureKingdoms, ck3BookmarkDate);
+			TryToAssignKingdomsToExistingEmpires(mutableDeJureKingdoms, ck3BookmarkDate, titlesByHolderId);
 
-			SetDeJureEmpiresWithinHegemonies(mutableDeJureKingdoms, ck3RegionMapper, ck3LocDB, ck3BookmarkDate);
+			SetDeJureEmpiresWithinHegemonies(mutableDeJureKingdoms, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, titlesByHolderId);
 
 			// For kingdoms that still have no de jure empire, create empires based on dominant culture of the realms
 			// holding land in that de jure kingdom.
@@ -1281,7 +1413,7 @@ internal sealed partial class Title {
 			SetHegemonyCapitals(ck3BookmarkDate);
 		}
 
-		private void TryToAssignKingdomsToExistingEmpires(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate) {
+		private void TryToAssignKingdomsToExistingEmpires(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId) {
 			// Try to assign kingdoms to existing empires.
 			foreach (var kingdom in deJureKingdoms) {
 				var empireShares = new Dictionary<string, int>();
@@ -1290,7 +1422,7 @@ internal sealed partial class Title {
 					var countyProvincesCount = county.CountyProvinceIds.Count;
 					kingdomProvincesCount += countyProvincesCount;
 
-					var empireRealm = county.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate);
+					var empireRealm = county.GetRealmOfRank(TitleRank.empire, ck3BookmarkDate, titlesByHolderId);
 					if (empireRealm is null) {
 						continue;
 					}
@@ -1315,7 +1447,7 @@ internal sealed partial class Title {
 		}
 
 		private void SetDeJureEmpiresWithinHegemonies(ImmutableArray<Title> deJureKingdoms, CK3RegionMapper ck3RegionMapper,
-			CK3LocDB ck3LocDB, Date ck3BookmarkDate)
+			CK3LocDB ck3LocDB, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId)
 		{
 			const string romeDivisionRegionPrefix = "irtock3_rome_empire_division_";
 			var romeDivisionRegionIds = ck3RegionMapper.Regions.Keys
@@ -1326,7 +1458,7 @@ internal sealed partial class Title {
 				return;
 			}
 
-			Dictionary<string, List<Title>> hegemonyToKingdomsDict = BuildHegemonyToKingdomsDict(deJureKingdoms, ck3BookmarkDate);
+			Dictionary<string, List<Title>> hegemonyToKingdomsDict = BuildHegemonyToKingdomsDict(deJureKingdoms, ck3BookmarkDate, titlesByHolderId);
 
 			foreach (var (hegemonyId, kingdomsForHegemony) in hegemonyToKingdomsDict) {
 				if (!TryGetValue(hegemonyId, out var hegemony)) {
@@ -1412,7 +1544,7 @@ internal sealed partial class Title {
 			}
 		}
 
-		private Dictionary<string, List<Title>> BuildHegemonyToKingdomsDict(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate)
+		private Dictionary<string, List<Title>> BuildHegemonyToKingdomsDict(ImmutableArray<Title> deJureKingdoms, Date ck3BookmarkDate, IReadOnlyDictionary<string, List<Title>> titlesByHolderId)
 		{
 			Dictionary<string, List<Title>> hegemonyToKingdomsDict = [];
 			foreach (var kingdom in deJureKingdoms) {
@@ -1422,7 +1554,7 @@ internal sealed partial class Title {
 					var countyProvincesCount = county.CountyProvinceIds.Count;
 					kingdomProvincesCount += countyProvincesCount;
 					
-					var hegemonyRealm = county.GetRealmOfRank(TitleRank.hegemony, ck3BookmarkDate);
+					var hegemonyRealm = county.GetRealmOfRank(TitleRank.hegemony, ck3BookmarkDate, titlesByHolderId);
 					if (hegemonyRealm is null) {
 						continue;
 					}
@@ -1629,16 +1761,20 @@ internal sealed partial class Title {
 		private void CreateNewEmpiresForDisconnectedKingdomGroups(
 			Dictionary<Title, List<HashSet<Title>>> disconnectedEmpiresDict, CK3LocDB ck3LocDB, Date date) {
 			Logger.Debug("\tCreating new empires for disconnected groups...");
-			foreach (var (empire, groups) in disconnectedEmpiresDict) {
+			// Everything here is ordered by id. The groups are built from hash sets, so without ordering both
+			// the order of the created empires and the county picked to name them would vary between runs.
+			foreach (var (empire, groups) in disconnectedEmpiresDict.OrderBy(pair => pair.Key.Id, StringComparer.Ordinal)) {
 				// Keep the largest group as is, and create new empires based on most developed counties for the rest.
-				var largestGroup = groups.MaxBy(g => g.Count);
-				foreach (var group in groups) {
+				var orderedGroups = groups.OrderBy(GetGroupSortKey, StringComparer.Ordinal).ToList();
+				var largestGroup = orderedGroups.MaxBy(g => g.Count);
+				foreach (var group in orderedGroups) {
 					if (group == largestGroup) {
 						continue;
 					}
 					
 					var mostDevelopedCounty = group
 						.SelectMany(k => k.GetDeJureVassalsAndBelow("c").Values)
+						.OrderBy(county => county.Id, StringComparer.Ordinal)
 						.MaxBy(c => c.GetOwnOrInheritedDevelopmentLevel(date));
 					if (mostDevelopedCounty is null) {
 						continue;
@@ -1667,6 +1803,21 @@ internal sealed partial class Title {
 					Logger.Debug($"\t\tCreated new empire {newEmpire.Id} for group {string.Join(',', group.Select(k => k.Id))}.");
 				}
 			}
+		}
+
+		/// <summary>
+		/// Stable sort key for a group of disconnected kingdoms: the lowest kingdom id in the group.
+		/// The group itself is a hash set, so its own enumeration order is not stable.
+		/// </summary>
+		private static string GetGroupSortKey(HashSet<Title> group) {
+			string? lowestId = null;
+			foreach (var kingdom in group) {
+				if (lowestId is null || string.CompareOrdinal(kingdom.Id, lowestId) < 0) {
+					lowestId = kingdom.Id;
+				}
+			}
+
+			return lowestId ?? string.Empty;
 		}
 
 		private void TransferStrandedKingdomsToNeighboringEmpires(FrozenDictionary<string, ConcurrentHashSet<string>> kingdomAdjacenciesByLand,
@@ -1884,8 +2035,11 @@ internal sealed partial class Title {
 
 		public void SetDeJureKingdomsAndAbove(Date ck3BookmarkDate, CultureCollection ck3Cultures, CharacterCollection ck3Characters, MapData ck3MapData, CK3RegionMapper ck3RegionMapper, CK3LocDB ck3LocDB, ProvinceMapper provinceMapper) {
 			var protectedKingdomIds = GetKingdomIdsWithMajorityOutsideImperatorMap(GetDeJureKingdoms(), provinceMapper);
-			SetDeJureKingdoms(ck3LocDB, ck3BookmarkDate, protectedKingdomIds, provinceMapper);
-			SetDeJureEmpiresAndHegemonies(ck3Cultures, ck3Characters, ck3MapData, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, protectedKingdomIds);
+			// Resolving a realm otherwise scans every title for each lookup, which dominates this
+			// whole phase. The index is built once and shared by all the lookups below.
+			var titlesByHolderId = BuildTitlesByHolderIdIndex(ck3BookmarkDate);
+			SetDeJureKingdoms(ck3LocDB, ck3BookmarkDate, protectedKingdomIds, provinceMapper, titlesByHolderId);
+			SetDeJureEmpiresAndHegemonies(ck3Cultures, ck3Characters, ck3MapData, ck3RegionMapper, ck3LocDB, ck3BookmarkDate, protectedKingdomIds, titlesByHolderId);
 		}
 
 		/// <summary>
@@ -1895,9 +2049,12 @@ internal sealed partial class Title {
 		/// <param name="date">Date in history for which we're getting the county holders</param>
 		/// <returns></returns>
 		private HashSet<string> GetCountyHolderIds(Date date) {
-			var countyHoldersCache = new HashSet<string>();
-			foreach (var county in this.Where(t => t.Rank == TitleRank.county && t.NobleFamily != true)) {
-				var holderId = county.GetHolderId(date);
+			var countyHoldersCache = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				if (title.Rank != TitleRank.county || title.NobleFamily == true) {
+					continue;
+				}
+				var holderId = title.GetHolderId(date);
 				if (holderId != "0") {
 					countyHoldersCache.Add(holderId);
 				}
@@ -1913,12 +2070,12 @@ internal sealed partial class Title {
 			var irProvsPerCounty = GetIRProvsPerCounty(ck3Provinces, counties);
 
 			foreach (var county in counties) {
-				if (IsCountyOutsideImperatorMap(county, irProvsPerCounty)) {
+				if (irProvsPerCounty[county.Id] == 0) {
 					// Don't change development for counties outside of Imperator map.
 					continue;
 				}
 
-				double dev = CalculateCountyDevelopment(county);
+				double dev = CalculateCountyDevelopment(county, ck3Provinces, irCivilizationWorth);
 
 				county.History.Fields.Remove("development_level");
 				county.History.AddFieldValue(date, "development_level", "change_development_level", (int)dev);
@@ -1927,52 +2084,49 @@ internal sealed partial class Title {
 			DistributeExcessDevelopment(date);
 
 			Logger.IncrementProgress();
-			return;
+		}
 
-			static bool IsCountyOutsideImperatorMap(Title county, IReadOnlyDictionary<string, int> irProvsPerCounty) {
-				return irProvsPerCounty[county.Id] == 0;
+		private static double CalculateCountyDevelopment(Title county, ProvinceCollection ck3Provinces, double irCivilizationWorth) {
+			double dev = 0;
+			int provsCount = 0;
+			foreach (ulong ck3ProvId in county.CountyProvinceIds) {
+				if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
+					Logger.Warn($"CK3 province {ck3ProvId} not found!");
+					continue;
+				}
+				var sourceProvinces = ck3Province.ImperatorProvinces;
+				if (sourceProvinces.Count == 0) {
+					continue;
+				}
+				++provsCount;
+
+				double sourceDevSum = 0;
+				foreach (var sourceProvince in sourceProvinces) {
+					sourceDevSum += sourceProvince.CivilizationValue;
+				}
+				dev += sourceDevSum / sourceProvinces.Count;
 			}
 
-			double CalculateCountyDevelopment(Title county) {
-				double dev = 0;
-				IEnumerable<ulong> countyProvinceIds = county.CountyProvinceIds;
-				int provsCount = 0;
-				foreach (var ck3ProvId in countyProvinceIds) {
-					if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
-						Logger.Warn($"CK3 province {ck3ProvId} not found!");
-						continue;
-					}
-					var sourceProvinces = ck3Province.ImperatorProvinces;
-					if (sourceProvinces.Count == 0) {
-						continue;
-					}
-					++provsCount;
-					
-					var devFromProvince = sourceProvinces.Average(srcProv => srcProv.CivilizationValue);
-					dev += devFromProvince;
-				}
-
-				dev = Math.Max(0, dev - Math.Sqrt(dev));
-				if (provsCount > 0) {
-					dev /= provsCount;
-				}
-				dev *= irCivilizationWorth;
-				return dev;
+			dev = Math.Max(0, dev - Math.Sqrt(dev));
+			if (provsCount > 0) {
+				dev /= provsCount;
 			}
+			dev *= irCivilizationWorth;
+			return dev;
 		}
 
 		private static Dictionary<string, int> GetIRProvsPerCounty(ProvinceCollection ck3Provinces, Title[] counties) {
-			Dictionary<string, int> irProvsPerCounty = [];
+			Dictionary<string, int> irProvsPerCounty = new(counties.Length, StringComparer.Ordinal);
+			var imperatorProvs = new HashSet<ulong>();
 			foreach (var county in counties) {
-				HashSet<ulong> imperatorProvs = [];
+				imperatorProvs.Clear();
 				foreach (ulong ck3ProvId in county.CountyProvinceIds) {
 					if (!ck3Provinces.TryGetValue(ck3ProvId, out var ck3Province)) {
 						Logger.Warn($"CK3 province {ck3ProvId} not found!");
 						continue;
 					}
 
-					var sourceProvinces = ck3Province.ImperatorProvinces;
-					foreach (var irProvince in sourceProvinces) {
+					foreach (var irProvince in ck3Province.ImperatorProvinces) {
 						imperatorProvs.Add(irProvince.Id);
 					}
 				}
@@ -1984,49 +2138,48 @@ internal sealed partial class Title {
 		}
 
 		private void DistributeExcessDevelopment(Date date) {
+			var deFactoVassalsByLiegeId = BuildDeFactoVassalsByLiegeId(date, out var titlesWithLiege);
 			var topRealms = this
-				.Where(t => t.Rank > TitleRank.county && t.GetHolderId(date) != "0" && t.GetDeFactoLiege(date) is null)
+				.Where(t => t.Rank > TitleRank.county && t.GetHolderId(date) != "0" && !titlesWithLiege.Contains(t.Id))
 				.ToArray();
 
 			// For every realm, get list of counties with over 100 development.
 			// Distribute the excess development to the realm's least developed counties.
 			foreach (var realm in topRealms) {
-				var realmCounties = realm.GetDeFactoVassalsAndBelow(date, "c").Values
-					.Select(c => new { County = c, Development = c.GetOwnOrInheritedDevelopmentLevel(date) })
-					.Where(c => c.Development.HasValue)
-					.Select(c => new { c.County, Development = c.Development!.Value })
+				var realmCounties = realm.GetDeFactoVassalsAndBelow("c", deFactoVassalsByLiegeId).Values
+					.Select(county => (County: county, Development: county.GetOwnOrInheritedDevelopmentLevel(date)))
+					.Where(county => county.Development.HasValue)
+					.Select(county => (county.County, Development: county.Development!.Value))
 					.ToArray();
 				var excessDevCounties = realmCounties
-					.Where(c => c.Development > 100)
-					.OrderByDescending(c => c.Development)
+					.Where(county => county.Development > 100)
+					.OrderByDescending(county => county.Development)
 					.ToArray();
 				if (excessDevCounties.Length == 0) {
 					continue;
 				}
 
 				var leastDevCounties = realmCounties
-					.Where(c => c.Development < 100)
-					.OrderBy(c => c.Development)
-					.Select(c => c.County)
+					.Where(county => county.Development < 100)
+					.OrderBy(county => county.Development)
 					.ToList();
 				if (leastDevCounties.Count == 0) {
 					continue;
 				}
-				
-				var excessDevSum = excessDevCounties.Sum(c => c.Development - 100);
+
+				var excessDevSum = excessDevCounties.Sum(county => county.Development - 100);
 				Logger.Debug($"Top realm {realm.Id} has {excessDevSum} excess development to distribute among {leastDevCounties.Count} counties.");
 
 				// Now that we've calculated the excess dev, we can cap the county dev at 100.
-				foreach (var excessDevCounty in excessDevCounties) {
-					excessDevCounty.County.SetDevelopmentLevel(100, date);
+				foreach (var (county, _) in excessDevCounties) {
+					county.SetDevelopmentLevel(100, date);
 				}
 
 				while (excessDevSum > 0 && leastDevCounties.Count > 0) {
 					var devPerCounty = excessDevSum / leastDevCounties.Count;
 					int i = 0;
 					while (i < leastDevCounties.Count) {
-						var county = leastDevCounties[i];
-						var currentDev = county.GetOwnOrInheritedDevelopmentLevel(date) ?? 0;
+						var (county, currentDev) = leastDevCounties[i];
 						var devToAdd = Math.Max(devPerCounty, 100 - currentDev);
 						var newDevValue = currentDev + devToAdd;
 
@@ -2035,11 +2188,35 @@ internal sealed partial class Title {
 						if (newDevValue >= 100) {
 							leastDevCounties.RemoveAt(i);
 						} else {
+							leastDevCounties[i] = (county, newDevValue);
 							++i;
 						}
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Groups direct de facto vassals by their resolved liege once, replacing repeated full scans
+		/// during development redistribution. Lists preserve collection order so traversal order and
+		/// tie-breaking stay unchanged.
+		/// </summary>
+		internal Dictionary<string, List<Title>> BuildDeFactoVassalsByLiegeId(Date date, out HashSet<string> titlesWithLiege) {
+			var vassalsByLiegeId = new Dictionary<string, List<Title>>(StringComparer.Ordinal);
+			titlesWithLiege = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				var liege = title.GetDeFactoLiege(date);
+				if (liege is null) {
+					continue;
+				}
+				titlesWithLiege.Add(title.Id);
+				if (!vassalsByLiegeId.TryGetValue(liege.Id, out var directVassals)) {
+					directVassals = [];
+					vassalsByLiegeId[liege.Id] = directVassals;
+				}
+				directVassals.Add(title);
+			}
+			return vassalsByLiegeId;
 		}
 	
 		/// <summary>
@@ -2121,6 +2298,29 @@ internal sealed partial class Title {
 			..this
 				.Where(t => t is {Rank: TitleRank.kingdom, DeJureVassals.Count: > 0}),
 		];
+
+		/// <summary>
+		/// Builds an index of holder ID to the titles that holder holds at the given date.
+		/// Titles are added in collection order, which is the order the realm lookup used to
+		/// scan the whole collection in, so lookups through the index return the same results.
+		/// </summary>
+		internal Dictionary<string, List<Title>> BuildTitlesByHolderIdIndex(Date date) {
+			var titlesByHolderId = new Dictionary<string, List<Title>>(StringComparer.Ordinal);
+			foreach (var title in this) {
+				var holderId = title.GetHolderId(date);
+				if (holderId == "0") {
+					continue;
+				}
+
+				if (!titlesByHolderId.TryGetValue(holderId, out var heldTitles)) {
+					heldTitles = [];
+					titlesByHolderId[holderId] = heldTitles;
+				}
+				heldTitles.Add(title);
+			}
+
+			return titlesByHolderId;
+		}
 		
 		private FrozenSet<Color> UsedColors => this
 			.Select(t => t.Color1)
@@ -2151,6 +2351,7 @@ internal sealed partial class Title {
 			.WithSimpleField("liege", "liege", initialValue: null)
 			.WithSimpleField("development_level", "change_development_level", initialValue: null)
 			.WithSimpleField("succession_laws", "succession_laws", new SortedSet<string>())
+			.WithSimpleField("clerical_region", "clerical_region", initialValue: null)
 			.Build();
 
 		public void LoadHistory(Configuration config, ModFilesystem ck3ModFS) {
@@ -2249,6 +2450,54 @@ internal sealed partial class Title {
 				}
 				
 				religiousHeadTitle.History.Fields.Remove("liege");
+			}
+		}
+
+		/// <summary>
+		/// Clears historical holders, governments, lieges, effects and clerical region links from
+		/// ecclesiastical, cardinalate and Christian head-of-faith titles. Used when Christianity
+		/// does not exist in the Imperator save, so vanilla Christian history does not introduce
+		/// anachronistic rulers or clerical regions.
+		/// </summary>
+		public void ClearHistoricalChristianTitleHistory(ReligionCollection religions) {
+			var titleIdsToClear = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var title in EcclesiasticalTitles) {
+				titleIdsToClear.Add(title.Id);
+			}
+			foreach (var title in CardinalTitles) {
+				titleIdsToClear.Add(title.Id);
+			}
+			if (religions.TryGetValue("christianity_religion", out var christianity)) {
+				foreach (var faith in christianity.Faiths) {
+					if (faith.ReligiousHeadTitleId is not null) {
+						titleIdsToClear.Add(faith.ReligiousHeadTitleId);
+					}
+					if (faith.HeadOfRiteTitleId is not null) {
+						titleIdsToClear.Add(faith.HeadOfRiteTitleId);
+					}
+				}
+			}
+
+			int clearedCount = 0;
+			foreach (var titleId in titleIdsToClear) {
+				if (!TryGetValue(titleId, out var title) || title.ImperatorCountry is not null || title.IsCreatedFromImperator) {
+					continue;
+				}
+				title.ClearReligiousTitleHistory();
+				++clearedCount;
+			}
+			Logger.Debug($"Cleared historical holders and clerical regions from {clearedCount} Christian religious titles.");
+		}
+
+		public void LogInvalidClericalRegions(CK3RegionMapper regionMapper, Date date) {
+			foreach (var title in this) {
+				var clericalRegionId = title.GetClericalRegionId(date);
+				if (clericalRegionId is null) {
+					continue;
+				}
+				if (!regionMapper.Regions.ContainsKey(clericalRegionId)) {
+					Logger.Debug($"Title {title.Id} has clerical_region {clericalRegionId} which is not a known geographical region.");
+				}
 			}
 		}
 	}

@@ -935,7 +935,6 @@ public class ConfigurationTests {
 			FillerDukes = false,
 			UseCK3Flags = false,
 			LegionConversion = LegionConversion.SpecialTroops,
-			SkipDynamicCoAExtraction = true,
 			SkipHoldingOwnersImport = false,
 			ImperatorNomads = ImperatorNomads.LeaveOutsideConvertSteppeTribes,
 			FillerGovernments = FillerGovernments.SteppeNomadsHeritage,
@@ -953,7 +952,6 @@ public class ConfigurationTests {
 		Assert.Equal("count", options["FillerDukes"]);
 		Assert.Equal("no", options["UseCK3Flags"]);
 		Assert.Equal("special_troops", options["LegionConversion"]);
-		Assert.Equal("yes", options["SkipDynamicCoAExtraction"]);
 		Assert.Equal("no", options["SkipHoldingOwnersImport"]);
 		Assert.Equal("leave_outside_convert_steppe_tribes", options["ImperatorNomads"]);
 		Assert.Equal("steppe_nomads_heritage", options["FillerGovernments"]);
@@ -973,7 +971,6 @@ public class ConfigurationTests {
 		Assert.Equal("duke", options["FillerDukes"]);
 		Assert.Equal("yes", options["UseCK3Flags"]);
 		Assert.Equal("men_at_arms", options["LegionConversion"]);
-		Assert.Equal("no", options["SkipDynamicCoAExtraction"]);
 		Assert.Equal("yes", options["SkipHoldingOwnersImport"]);
 		Assert.Equal("only_steppe", options["ImperatorNomads"]);
 		Assert.Equal("steppe_nomads_all", options["FillerGovernments"]);

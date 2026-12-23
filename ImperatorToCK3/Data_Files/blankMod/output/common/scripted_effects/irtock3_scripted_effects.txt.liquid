@@ -78,7 +78,7 @@ irtock3_confederation_setup_effect = {
 				ordered_in_list = {
 					#tiger-ignore(text="unknown token `CL_uses_leagues`")
 					limit = { CL_uses_leagues = yes }
-					alternative_limit = { always = yes } # Incase somehow this was chosen and no one is actually capable of using leagues, need to make sure someone is chosen
+					alternative_limit = { always = yes } # In case somehow this was chosen and no one is actually capable of using leagues, need to make sure someone is chosen
 					list = irtock3_confederation_members
 					order_by = max_military_strength
 					max = 1
@@ -92,7 +92,7 @@ irtock3_confederation_setup_effect = {
 						CL_uses_leagues = yes
 						this != scope:actor
 					}
-					alternative_limit = { # Incase somehow this was chosen and no one is actually capable of using leagues, need to make sure someone is chosen
+					alternative_limit = { # In case somehow this was chosen and no one is actually capable of using leagues, need to make sure someone is chosen
 						this != scope:actor
 					}
 					list = irtock3_confederation_members
@@ -121,7 +121,7 @@ irtock3_confederation_setup_effect = {
 				ordered_in_list = {
 					#tiger-ignore(text="unknown token `CL_uses_confederations`")
 					limit = { CL_uses_confederations = yes }
-					alternative_limit = { always = yes } # Incase somehow this was chosen an no one is actually capable of using confederations, need to make sure someone is chosen
+					alternative_limit = { always = yes } # In case somehow this was chosen an no one is actually capable of using confederations, need to make sure someone is chosen
 					list = irtock3_confederation_members
 					order_by = max_military_strength
 					max = 1
@@ -135,7 +135,7 @@ irtock3_confederation_setup_effect = {
 						CL_uses_confederations = yes
 						this != scope:actor
 					}
-					alternative_limit = { # Incase somehow this was chosen an no one is actually capable of using confederations, need to make sure someone is chosen
+					alternative_limit = { # In case somehow this was chosen an no one is actually capable of using confederations, need to make sure someone is chosen
 						this != scope:actor
 					}
 					list = irtock3_confederation_members
@@ -5372,7 +5372,7 @@ irtock3_tfe_setup_diocese_game_start = {
 
 # This effect is to handle a lot of the de jure setup for TFE's Prefectures and Diocese on game start
 irtock3_tfe_rome_prefecture_setup = {
-	## Intitial de jure changes, to try and make sure things are as similar to TFE as possible
+	## Initial de jure changes, to try and make sure things are as similar to TFE as possible
 	title:d_viennensis_roman = { set_de_jure_liege_title = title:k_septem_provinciae }
 	title:e_prafectura_gallia = { set_de_jure_liege_title = title:h_roman_empire }
 	title:e_prafectura_italia = { set_de_jure_liege_title = title:h_roman_empire }

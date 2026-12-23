@@ -47,6 +47,6 @@ internal sealed class SuccessionLawMapping {
 			}
 		}
 
-		return new(CK3SuccessionLaws);
+		return new OrderedSet<string>(CK3SuccessionLaws);
 	}
 }

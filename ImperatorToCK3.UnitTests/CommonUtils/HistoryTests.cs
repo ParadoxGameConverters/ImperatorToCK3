@@ -6,6 +6,8 @@ using ImperatorToCK3.CommonUtils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Text;
 using Xunit;
 
 namespace ImperatorToCK3.UnitTests.CommonUtils;
@@ -295,6 +297,28 @@ public class HistoryTests {
 	}
 
 	[Fact]
+	public void AppendSerializedMatchesSerializeAndReportsWhenEmpty() {
+		var fields = new IdObjectCollection<string, IHistoryField> {
+			new SimpleHistoryField("holder", new OrderedSet<string> {"holder"}, null),
+			new SimpleHistoryField("culture", new OrderedSet<string> {"culture"}, "greek"),
+		};
+		var history = new History(fields);
+		history.Fields["holder"].AddEntryToHistory(new Date(5, 1, 1), "holder", "nero");
+
+		var expected = history.Serialize(indent: "\t", withBraces: false);
+		var sb = new StringBuilder("prefix");
+		var appended = history.AppendSerialized(sb, indent: "\t", withBraces: false);
+
+		Assert.True(appended);
+		Assert.Equal("prefix" + expected, sb.ToString());
+
+		var emptyHistory = new History();
+		var emptyBuilder = new StringBuilder("prefix");
+		Assert.False(emptyHistory.AppendSerialized(emptyBuilder, indent: "\t", withBraces: false));
+		Assert.Equal("prefix", emptyBuilder.ToString());
+	}
+
+	[Fact]
 	public void IntegersAreSerializedWithoutQuotes() {
 		var fields = new IdObjectCollection<string, IHistoryField>();
 		fields.Add(new SimpleHistoryField("development_level", new OrderedSet<string>{"change_development_level"}, 10));
@@ -380,5 +404,27 @@ public class HistoryTests {
 		Assert.NotNull(traits);
 		Assert.Collection(traits,
 			trait => Assert.Equal("infertile", trait.ToString()));
+	}
+
+	[Fact]
+	public void SerializingAndPruningEmptyFieldsDoesNotAllocateLazyCollections() {
+		var factory = new HistoryFactory.HistoryFactoryBuilder()
+			.WithSimpleField("culture", "culture", initialValue: null)
+			.WithLiteralField("name", "name")
+			.WithDiffField("traits", "add_trait", "remove_trait")
+			.Build();
+		var history = factory.GetHistory();
+
+		history.Serialize(indent: "", withBraces: false);
+		history.RemoveHistoryPastDate(new Date(100, 1, 1));
+
+		foreach (var field in history.Fields) {
+			Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+			Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+		}
+	}
+
+	private static object? GetBackingFieldValue(object target, string fieldName) {
+		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}
 }

@@ -238,6 +238,21 @@ public class LiteralHistoryFieldTests {
 		Assert.Empty(field.InitialEntries);
 	}
 
+	[Fact]
+	public void EmptyFieldOperationsDoNotAllocateLazyCollections() {
+		var field = new LiteralHistoryField("name", new OrderedSet<string> { "name" }, null);
+		IHistoryField historyField = field;
+
+		historyField.RemoveHistoryPastDate(new Date(100, 1, 1));
+		historyField.RemoveAllEntries();
+		historyField.GetLastEntryWithDate(new Date(100, 1, 1));
+		historyField.GetValue(new Date(100, 1, 1));
+		Assert.Empty(field.InitialEntriesForSerialization);
+
+		Assert.Null(GetBackingFieldValue(field, "initialEntries"));
+		Assert.Null(GetBackingFieldValue(field, "dateToEntriesDict"));
+	}
+
 	private static object? GetBackingFieldValue(object target, string fieldName) {
 		return target.GetType().GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(target);
 	}

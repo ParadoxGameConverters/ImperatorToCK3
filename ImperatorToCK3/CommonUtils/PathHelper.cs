@@ -4,8 +4,9 @@ namespace ImperatorToCK3.CommonUtils;
 
 internal static class PathHelper {
 	internal static string RemoveTrailingSeparators(string path) {
-		if (string.IsNullOrEmpty(path))
+		if (string.IsNullOrEmpty(path)) {
 			return path;
+		}
 
 		string root = Path.GetPathRoot(path) ?? string.Empty;
 		string trimmed = path.TrimEnd(

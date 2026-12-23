@@ -47,37 +47,6 @@ namespace ImperatorToCK3.UnitTests.CommonUtils {
 		}
 
 		[Fact]
-		public void OutputGuiContainer_handlesFileInPlaceOfGuiDirectory() {
-			// prepare a fake Imperator installation with one GUI file
-			var gameRoot = Path.Combine(tempRoot, "game");
-			var guiDir = Path.Combine(gameRoot, "gui");
-			Directory.CreateDirectory(guiDir);
-			var topbar = Path.Combine(guiDir, "ingame_topbar.gui");
-			File.WriteAllText(topbar, "foo");
-
-			var modFS = new ModFilesystem(gameRoot, []);
-
-			// configuration points to a separate doc path; create a collision file
-			var docPath = Path.Combine(tempRoot, "docs");
-			var config = new Configuration {
-				ImperatorDocPath = docPath
-			};
-			Directory.CreateDirectory(docPath);
-
-			var collisionFile = Path.Combine(docPath, "mod", "coa_export_mod", "gui");
-			Directory.CreateDirectory(Path.GetDirectoryName(collisionFile)!);
-			File.WriteAllText(collisionFile, "not a directory");
-
-			// run the helper; it should not crash but will bail out early
-			World.OutputGuiContainer(modFS, [], config);
-
-			// collision file remains and no directory has been created
-			var expectedGuiDir = Path.Combine(docPath, "mod", "coa_export_mod", "gui");
-			Assert.False(Directory.Exists(expectedGuiDir));
-			Assert.True(File.Exists(collisionFile));
-		}
-
-		[Fact]
 		public void DeleteDirectoryWithRetries_deletesDirectoryWithReadOnlyContents() {
 			var targetDir = Path.Combine(tempRoot, "readOnlyDir", "nested");
 			Directory.CreateDirectory(targetDir);

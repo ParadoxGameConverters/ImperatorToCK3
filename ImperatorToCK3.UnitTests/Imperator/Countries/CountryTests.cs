@@ -1,4 +1,4 @@
-﻿using commonItems;
+using commonItems;
 using commonItems.Colors;
 using commonItems.Mods;
 using ImperatorToCK3.Imperator.Countries;
@@ -288,5 +288,16 @@ public class CountryTests {
 			"ignoredKeyword1", "ignoredKeyword2", "innovations"
 		};
 		Assert.True(CountryCurrencies.IgnoredTokens.SetEquals(expectedIgnoredTokens));
+	}
+	[Fact]
+	public void ParsesSignedSeedFromSaveCoaBlock() {
+		var reader = new BufferedReader(
+			"coat_of_arms={ root={ type=ctry identity=1068 } seed=-1061840653 }"
+		);
+		var country = Country.Parse(reader, 1);
+		Assert.NotNull(country.CoaData);
+		Assert.Equal("ctry", country.CoaData!.RootType);
+		Assert.Equal((ulong)1068, country.CoaData.Identity);
+		Assert.Equal(unchecked((uint)-1061840653), country.CoaData.Seed);
 	}
 }

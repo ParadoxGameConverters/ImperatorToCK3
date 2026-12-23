@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: '0 16 1 * *'
 
+# Scheduled scans get a unique group, so a later scan never cancels a running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze
@@ -36,7 +41,7 @@ jobs:
 
     # Initializes the CodeQL tools for scanning.
     - name: "Initialize CodeQL"
-      uses: github/codeql-action/init@v4.39.5
+      uses: github/codeql-action/init@v4.39.7
       with:
         languages: ${{ matrix.language }}
         # Self-hosted runners have far more RAM/CPUs than GitHub-hosted ones;
@@ -72,4 +77,4 @@ jobs:
         dotnet build -m:16
 
     - name: "Perform CodeQL Analysis"
-      uses: github/codeql-action/analyze@v4.39.5
+      uses: github/codeql-action/analyze@v4.39.7

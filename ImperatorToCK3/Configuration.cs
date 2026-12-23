@@ -27,7 +27,6 @@ internal sealed class Configuration {
 	public double ImperatorCivilizationWorth { get; set; } = 0.4;
 	public LegionConversion LegionConversion { get; set; } = LegionConversion.MenAtArms;
 	public Date CK3BookmarkDate { get; set; } = new(0, 1, 1);
-	public bool SkipDynamicCoAExtraction { get; set; } = false;
 	public bool SkipHoldingOwnersImport { get; set; } = true;
 	public ImperatorNomads ImperatorNomads { get; set; } = ImperatorNomads.OnlySteppe;
 	public FillerGovernments FillerGovernments { get; set; } = FillerGovernments.SteppeNomadsAll;
@@ -114,15 +113,6 @@ internal sealed class Configuration {
 		});
 		parser.RegisterKeyword("LegionConversion", SetLegionConversion);
 		parser.RegisterKeyword("bookmark_date", SetBookmarkDate);
-		parser.RegisterKeyword("SkipDynamicCoAExtraction", reader => {
-			var valueString = reader.GetString();
-			try {
-				SkipDynamicCoAExtraction = valueString.Equals("yes", StringComparison.OrdinalIgnoreCase);
-				Logger.Info($"{nameof(SkipDynamicCoAExtraction)} set to: {SkipDynamicCoAExtraction}");
-			} catch (Exception e) {
-				Logger.Error($"Undefined error, {nameof(SkipDynamicCoAExtraction)} value was: {valueString}; Error message: {e}");
-			}
-		});
 		parser.RegisterKeyword("SkipHoldingOwnersImport", SetSkipHoldingOwnersImport);
 		parser.RegisterKeyword("ImperatorNomads", SetImperatorNomads);
 		parser.RegisterKeyword("FillerGovernments", SetFillerGovernments);
@@ -586,7 +576,6 @@ internal sealed class Configuration {
 				LegionConversion.MenAtArms => "men_at_arms",
 				_ => "no",
 			},
-			["SkipDynamicCoAExtraction"] = SkipDynamicCoAExtraction ? "yes" : "no",
 			["SkipHoldingOwnersImport"] = SkipHoldingOwnersImport ? "yes" : "no",
 			["ImperatorNomads"] = ImperatorNomads switch {
 				ImperatorNomads.OnlySteppe => "only_steppe",

@@ -2461,7 +2461,7 @@ kordofan = {
 	}
 }
 ayn_farrah = {
-	county = c_ayn_farah #aprox location of Ido Ha - real location is a CK3 wasteland
+	county = c_ayn_farah #approx location of Ido Ha - real location is a CK3 wasteland
 
 	county_holder_character_modifier = {
 		martial = 1

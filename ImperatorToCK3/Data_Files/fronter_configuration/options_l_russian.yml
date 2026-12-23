@@ -56,13 +56,6 @@ l_russian:
  BOOKMARKDATETIP: "Дата закладки CK3 в системе Anno Domini не может быть раньше даты сохранения Imperator. Оставьте пустым, чтобы использовать текущую дату из сохранения Imperator."
  BOOKMARKDATETIP2: "Дата закладки CK3 в системе Anno Domini не может быть раньше даты сохранения Imperator. Оставьте пустым, чтобы использовать текущую дату из сохранения Imperator."
 
- SKIP_DYNAMIC_COA_EXTRACTION: "Пропустить извлечение сгенерированных гербов?"
- SKIP_DYNAMIC_COA_EXTRACTION_TIP: "Следует ли запускать Imperator для автоматического извлечения всех сгенерированных в игре флагов."
- SKIP_DYNAMIC_COA_EXTRACTION_NO: "Нет"
- SKIP_DYNAMIC_COA_EXTRACTION_NO_TIP: "Конвертер запустит Imperator и извлечёт все сгенерированные флаги."
- SKIP_DYNAMIC_COA_EXTRACTION_YES: "Да"
- SKIP_DYNAMIC_COA_EXTRACTION_YES_TIP: "Конвертер не будет запускать Imperator для извлечения сгенерированных флагов."
-
  SKIP_HOLDING_OWNERS_IMPORT: "Пропустить импорт владельцев владений?"
  SKIP_HOLDING_OWNERS_IMPORT_TIP: "Следует ли импортировать владельцев владений Imperator как баронов и графов."
  SKIP_HOLDING_OWNERS_IMPORT_NO: "Нет"

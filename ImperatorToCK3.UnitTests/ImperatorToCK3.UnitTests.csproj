@@ -23,7 +23,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <PackageReference Include="coverlet.collector" Version="10.1.1">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -45,6 +45,8 @@
 		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/imperator_mods.txt" />
 		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/ck3_mods.txt" />
 		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/version.txt" />
+		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/accessory_genes_map.txt" />
+		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/morph_gene_templates_map.txt" />
 		<ConfigurableFiles Include="TestFiles/configurables/provinces_prehistory.txt" />
 	</ItemGroup>
 	<Target Name="CopyCustomContent" AfterTargets="Build">

@@ -67,6 +67,7 @@ internal sealed class World {
 
 	internal CoaMapper CK3CoaMapper { get; private set; } = null!;
 	private readonly List<string> enabledDlcFlags = [];
+	private bool imperatorChristianityExists;
 
 	/// <summary>
 	/// Date based on I:R save date, but normalized for CK3 purposes.
@@ -83,7 +84,7 @@ internal sealed class World {
 		}
 	}
 
-	internal World(Imperator.World impWorld, Configuration config, Thread? irCoaExtractThread) {
+	internal World(Imperator.World impWorld, Configuration config) {
 		Logger.Info("*** Hello CK3, let's get painting. ***");
 
 		warMapper.DetectUnmappedWarGoals(impWorld.ModFS);
@@ -180,6 +181,7 @@ internal sealed class World {
 
 		// Load regions.
 		CK3RegionMapper = new CK3RegionMapper(ModFS, LandedTitles);
+		LandedTitles.LogInvalidClericalRegions(CK3RegionMapper, config.CK3BookmarkDate);
 		imperatorRegionMapper = impWorld.ImperatorRegionMapper;
 
 		CultureMapper cultureMapper = null!;
@@ -307,9 +309,6 @@ internal sealed class World {
 
 		GovernmentMapper governmentMapper = InitializeGovernmentMapper();
 
-		// Before we can import Imperator countries and governorships, the CoA extraction thread needs to finish.
-		irCoaExtractThread?.Join();
-
 		SuccessionLawMapper successionLawMapper = new("configurables/succession_law_map.liquid", liquidVariables);
 		List<KeyValuePair<Country, Dependency?>> countyLevelCountries = [];
 		LandedTitles.ImportImperatorCountries(
@@ -337,7 +336,7 @@ internal sealed class World {
 		// Some of it will be overwritten, but not all.
 		Provinces.ImportVanillaProvinces(ModFS, MapData.ProvinceDefinitions, Religions, Cultures);
 
-		// Next we import Imperator provinces and translate them ontop a significant part of all imported provinces.
+		// Next we import Imperator provinces and translate them on top of a significant part of all imported provinces.
 		Provinces.ImportImperatorProvinces(impWorld, MapData, LandedTitles, cultureMapper, religionMapper, provinceMapper, CorrectedDate, config);
 		Provinces.LoadPrehistory();
 
@@ -414,7 +413,7 @@ internal sealed class World {
 				var holySiteEffectMapper = new HolySiteEffectMapper("configurables/holy_site_effect_mappings.txt");
 				Religions.DetermineHolySites(Provinces, impWorld.Religions, holySiteEffectMapper, config.CK3BookmarkDate);
 
-				Religions.GenerateMissingReligiousHeads(LandedTitles, Characters, Provinces, Cultures, config.CK3BookmarkDate);
+				Religions.GenerateMissingReligiousHeads(LandedTitles, Characters, Provinces, Cultures, config.CK3BookmarkDate, imperatorChristianityExists);
 				Logger.IncrementProgress();
 			},
 
@@ -457,7 +456,7 @@ internal sealed class World {
 
 	private void RemoveIslamFromMapIfNotInImperator(Imperator.World irWorld, Configuration config) {
 		// Check if any muslim religion exists in Imperator. Otherwise, remove Islam from the entire CK3 map.
-		var muslimReligionExists = irWorld.Religions.Any(r => IsImperatorMuslimReligionId(r.Id));
+		var muslimReligionExists = irWorld.AnyReligionUsedInSave(IsImperatorMuslimReligionId);
 		if (muslimReligionExists) {
 			Logger.Info("Found muslim religion in Imperator save, keeping Islam in CK3.");
 		} else {
@@ -476,12 +475,18 @@ internal sealed class World {
 
 	private void HandleChristianity(Imperator.World irWorld, Configuration config) {
 		var ck3BookmarkDate = config.CK3BookmarkDate;
+		bool irChristianityExists = irWorld.AnyReligionUsedInSave(IsImperatorChristianReligionId);
+		imperatorChristianityExists = irChristianityExists;
+		if (!irChristianityExists) {
+			// Vanilla title history contains Christian holders and clerical regions; clear them
+			// before characters are purged so no anachronistic Christian rulers survive.
+			LandedTitles.ClearHistoricalChristianTitleHistory(Religions);
+		}
 		if (!Religions.TryGetValue("christianity_religion", out var christianity)) {
 			Logger.Debug("christianity_religion not found in religions.");
 			return;
 		}
 
-		bool irChristianityExists = irWorld.Religions.Any(r => IsImperatorChristianReligionId(r.Id));
 		if (irChristianityExists) {
 			Date nestorianSchismDate = new(432, 10, 30); // should match @after_nestorian_schism value from religion_map.txt
 			Date chalcedonianSchismDate = new(451, 8, 25); // should match @after_chalcedon value from religion_map.txt

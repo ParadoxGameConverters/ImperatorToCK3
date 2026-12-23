@@ -52,6 +52,7 @@ public class TitleTests {
 		private CountryCollection imperatorCountries = new();
 		private LocDB locDB = new("english");
 		private readonly Title.LandedTitles landedTitles = new();
+		internal Title.LandedTitles LandedTitles => landedTitles;
 		private ProvinceMapper provinceMapper = new();
 		private CoaMapper coaMapper = new(irModFS);
 		private TagTitleMapper tagTitleMapper = new(
@@ -177,6 +178,16 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void DisableRegnalNumbersEnumValueIsLoadedAsString() {
+		var reader = new BufferedReader("disable_regnal_numbers = never");
+		var titles = new Title.LandedTitles();
+		var title = titles.Add("k_testtitle");
+		title.LoadTitles(reader, colorFactory);
+
+		Assert.Equal("never", title.DisableRegnalNumbers);
+	}
+
+	[Fact]
 	public void MembersDefaultToBlank() {
 		var titles = new Title.LandedTitles();
 		var title = titles.Add("k_testtitle");
@@ -200,6 +211,42 @@ public class TitleTests {
 		var title = titles.Add("k_testtitle");
 
 		Assert.Null(title.CapitalBaronyProvinceId);
+	}
+
+	[Fact]
+	public void CountyCapitalBaronyIsOutputFirstAmongDeJureVassals() {
+		// The first barony in a county block is the county capital in CK3, so it is the barony that has to
+		// be output first. Its id is deliberately the last one alphabetically.
+		var reader = new BufferedReader(
+			"b_zzz_capital = { province = 1 }\n" +
+			"b_aaa = { province = 2 }\n" +
+			"b_mmm = { province = 3 }"
+		);
+		var titles = new Title.LandedTitles();
+		var county = titles.Add("c_test");
+		county.LoadTitles(reader, colorFactory);
+
+		Assert.Equal((ulong)1, county.CapitalBaronyProvinceId);
+
+		var outputIds = county.DeJureVassalsForOutput.Select(vassal => vassal.Id).ToArray();
+
+		// Ordering by id alone would put b_aaa first, which would silently move the county capital.
+		Assert.Equal(["b_zzz_capital", "b_aaa", "b_mmm"], outputIds);
+	}
+
+	[Fact]
+	public void DeJureVassalsOfHigherTitlesAreStillOutputInIdOrder() {
+		var reader = new BufferedReader(
+			"c_zzz = {}\n" +
+			"c_aaa = {}"
+		);
+		var titles = new Title.LandedTitles();
+		var duchy = titles.Add("d_test");
+		duchy.LoadTitles(reader, colorFactory);
+
+		var outputIds = duchy.DeJureVassalsForOutput.Select(vassal => vassal.Id).ToArray();
+
+		Assert.Equal(["c_aaa", "c_zzz"], outputIds);
 	}
 
 	[Fact]
@@ -376,6 +423,132 @@ public class TitleTests {
 	}
 
 	[Fact]
+	public void IndexedDeFactoVassalTraversalMatchesCollectionScan() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		var empire = titles.Add("e_empire");
+		var kingdom1 = titles.Add("k_kingdom1");
+		var kingdom2 = titles.Add("k_kingdom2");
+		var duchy = titles.Add("d_duchy");
+		var county1 = titles.Add("c_county1");
+		var county2 = titles.Add("c_county2");
+		var directCounty = titles.Add("c_direct");
+		kingdom1.SetDeFactoLiege(empire, date);
+		kingdom2.SetDeFactoLiege(empire, date);
+		duchy.SetDeFactoLiege(kingdom2, date);
+		county1.SetDeFactoLiege(duchy, date);
+		county2.SetDeFactoLiege(duchy, date);
+		directCounty.SetDeFactoLiege(empire, date);
+
+		var index = titles.BuildDeFactoVassalsByLiegeId(date, out var titlesWithLiege);
+		var expected = empire.GetDeFactoVassalsAndBelow(date, rankFilter: "ck");
+		var actual = empire.GetDeFactoVassalsAndBelow("ck", index);
+
+		Assert.Equal(expected.Keys, actual.Keys);
+		Assert.All(expected, entry => Assert.Same(entry.Value, actual[entry.Key]));
+		Assert.DoesNotContain(empire.Id, titlesWithLiege);
+		Assert.Contains("k_kingdom1", titlesWithLiege);
+		Assert.Contains("c_county1", titlesWithLiege);
+	}
+
+	[Fact]
+	public void ExcessDevelopmentIsDistributedToVassalsFoundThroughDeFactoIndex() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(
+			new BufferedReader(
+				"e_top = {} " +
+				"d_mid = {} " +
+				"c_high = { b_high = { province = 1 } } " +
+				"c_low1 = { b_low1 = { province = 2 } } " +
+				"c_low2 = { b_low2 = { province = 3 } }"
+			),
+			new ColorFactory()
+		);
+		var empire = titles["e_top"];
+		var duchy = titles["d_mid"];
+		var high = titles["c_high"];
+		var low1 = titles["c_low1"];
+		var low2 = titles["c_low2"];
+		duchy.DeJureLiege = empire;
+		high.DeJureLiege = duchy;
+		low1.DeJureLiege = duchy;
+		low2.DeJureLiege = duchy;
+		duchy.SetDeFactoLiege(empire, date);
+		high.SetDeFactoLiege(duchy, date);
+		low1.SetDeFactoLiege(duchy, date);
+		low2.SetDeFactoLiege(duchy, date);
+
+		var characters = new CharacterCollection();
+		var holder = new ImperatorToCK3.CK3.Characters.Character("holder", "Holder", new Date(800, 1, 1), characters);
+		characters.Add(holder);
+		empire.SetHolder(holder, date);
+
+		var ck3Provinces = new ImperatorToCK3.CK3.Provinces.ProvinceCollection {
+			new(1) { PrimaryImperatorProvince = new Province(1) { CivilizationValue = 20 } },
+			new(2) { PrimaryImperatorProvince = new Province(2) { CivilizationValue = 5 } },
+			new(3) { PrimaryImperatorProvince = new Province(3) { CivilizationValue = 5 } },
+		};
+
+		titles.ImportDevelopmentFromImperator(ck3Provinces, date, irCivilizationWorth: 10);
+
+		Assert.Equal(100, high.GetDevelopmentLevel(date));
+		Assert.Equal(100, low1.GetDevelopmentLevel(date));
+		Assert.Equal(100, low2.GetDevelopmentLevel(date));
+	}
+
+	[Fact]
+	public void RemoveInvalidLandlessTitles_RevokesAndRemovesOnlyEligibleTitles() {
+		var date = new Date(476, 1, 1);
+		var titles = new Title.LandedTitles();
+		titles.LoadTitles(
+			new BufferedReader(
+				"c_county = { b_barony = { province = 1 } } " +
+				"k_has_county = {} " +
+				"d_no_county = {} " +
+				"d_landless = { landless = yes } " +
+				"d_generated = {}"
+			),
+			new ColorFactory()
+		);
+		var county = titles["c_county"];
+		var hasCounty = titles["k_has_county"];
+		var noCounty = titles["d_no_county"];
+		var landless = titles["d_landless"];
+		var generated = titles["d_generated"];
+		typeof(Title).GetProperty(nameof(Title.IsCreatedFromImperator))!.SetValue(generated, true);
+
+		var characters = new CharacterCollection();
+		var countyHolder = new ImperatorToCK3.CK3.Characters.Character("county_holder", "County Holder", new Date(800, 1, 1), characters);
+		var otherHolder = new ImperatorToCK3.CK3.Characters.Character("other_holder", "Other Holder", new Date(800, 1, 1), characters);
+		var landlessHolder = new ImperatorToCK3.CK3.Characters.Character("landless_holder", "Landless Holder", new Date(800, 1, 1), characters);
+		characters.Add(countyHolder);
+		characters.Add(otherHolder);
+		characters.Add(landlessHolder);
+		county.SetHolder(countyHolder, date);
+		hasCounty.SetHolder(countyHolder, date);
+		noCounty.SetHolder(otherHolder, date);
+		noCounty.SetGovernment("feudal_government", date);
+		noCounty.SetDeFactoLiege(hasCounty, date);
+		landless.SetHolder(landlessHolder, date);
+		generated.SetHolder(otherHolder, date);
+
+		titles.RemoveInvalidLandlessTitles(date);
+
+		Assert.True(titles.ContainsKey(county.Id));
+		Assert.True(titles.ContainsKey(hasCounty.Id));
+		Assert.Equal("county_holder", hasCounty.GetHolderId(date));
+		Assert.True(titles.ContainsKey(noCounty.Id));
+		Assert.Equal("0", noCounty.GetHolderId(date));
+		Assert.Null(noCounty.GetGovernment(date));
+		Assert.Null(noCounty.GetDeFactoLiege(date));
+		Assert.Single(noCounty.History.Fields["liege"].DateToEntriesDict);
+		Assert.True(titles.ContainsKey(landless.Id));
+		Assert.Equal("landless_holder", landless.GetHolderId(date));
+		Assert.False(titles.ContainsKey(generated.Id));
+	}
+
+	[Fact]
 	public void DeFactoLiegeChangeRemovesTitleFromVassalsOfPreviousLiege() {
 		var date = new Date(476, 1, 1);
 		var titles = new Title.LandedTitles();
@@ -479,6 +652,9 @@ public class TitleTests {
 			.WithCountry(country)
 			.BuildFromTag();
 		Assert.Equal("d_IRTOCK3_HRE", title.Id);
+		Assert.Equal(TitleTypeCollection.DefaultStaticId, title.Type);
+		Assert.False(title.Landless);
+		Assert.Contains(title, builder.LandedTitles.DefaultStaticTitles);
 	}
 
 	[Fact]
@@ -684,6 +860,121 @@ public class TitleTests {
 		county.SetHolder(king, date); // county is a lower title of the king
 
 		Assert.Equal("k_kingdom", county.GetRealmOfRank(TitleRank.kingdom, date)!.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexMatchesScanForHigherTitleOfSameRuler() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var kingdom = titles.Add("k_kingdom");
+		var county = titles.Add("c_county");
+
+		var king = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		kingdom.SetHolder(king, date);
+		county.SetHolder(king, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		Assert.Equal("k_kingdom", county.GetRealmOfRank(TitleRank.kingdom, date, index)!.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexPicksHighestRankLikeTheScan() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var empire = titles.Add("e_empire");
+		var kingdom = titles.Add("k_kingdom");
+		var county = titles.Add("c_county");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		empire.SetHolder(ruler, date);
+		kingdom.SetHolder(ruler, date);
+		county.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		// The highest title of the holder is the empire, so it is the one explored and the
+		// empire is resolved through it.
+		Assert.Equal("e_empire", county.GetRealmOfRank(TitleRank.empire, date)!.Id);
+		Assert.Equal("e_empire", county.GetRealmOfRank(TitleRank.empire, date, index)!.Id);
+
+		// The kingdom is not reachable, because only the highest title of the holder is explored.
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date));
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date, index));
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexResolvesTieLikeTheScan() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var firstKingdom = titles.Add("k_first");
+		var secondKingdom = titles.Add("k_second");
+		var county = titles.Add("c_county");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		firstKingdom.SetHolder(ruler, date);
+		secondKingdom.SetHolder(ruler, date);
+		county.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		// Both kingdoms have the same rank, so the first one in collection order wins.
+		Assert.Equal("k_first", county.GetRealmOfRank(TitleRank.kingdom, date)!.Id);
+		Assert.Equal("k_first", county.GetRealmOfRank(TitleRank.kingdom, date, index)!.Id);
+	}
+
+	[Fact]
+	public void GetRealmOfRankWithHolderIndexReflectsTheIndexItWasGiven() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var kingdom = titles.Add("k_kingdom");
+		var county = titles.Add("c_county");
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		county.SetHolder(ruler, date);
+
+		// The index is built before the kingdom receives its holder, so it cannot see the kingdom.
+		// Callers that reuse an index are responsible for building it for the state they query,
+		// which is what the de jure setup does.
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+		kingdom.SetHolder(ruler, date);
+
+		Assert.Null(county.GetRealmOfRank(TitleRank.kingdom, date, index));
+		Assert.Equal("k_kingdom", county.GetRealmOfRank(TitleRank.kingdom, date)!.Id);
+	}
+
+	[Fact]
+	public void BuildTitlesByHolderIdIndexGroupsTitlesInCollectionOrderAndSkipsHolderlessOnes() {
+		var titles = new Title.LandedTitles();
+		var date = new Date(476, 1, 1);
+
+		var county = titles.Add("c_county");
+		var kingdom = titles.Add("k_kingdom");
+		titles.Add("d_holderless");
+
+		var ruler = new CK3CharacterTests.CK3CharacterBuilder()
+			.WithImperatorCharacter(new Character(2))
+			.Build();
+		county.SetHolder(ruler, date);
+		kingdom.SetHolder(ruler, date);
+
+		var index = titles.BuildTitlesByHolderIdIndex(date);
+
+		Assert.Single(index);
+		Assert.True(index.ContainsKey(ruler.Id));
+		Assert.Equal(new[] { "c_county", "k_kingdom" }, index[ruler.Id].Select(t => t.Id));
+		Assert.DoesNotContain(index.Values.SelectMany(t => t), t => t.Id == "d_holderless");
 	}
 
 	[Fact]

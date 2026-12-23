@@ -1,7 +1,6 @@
 ﻿using commonItems;
 using commonItems.Collections;
 using commonItems.Mods;
-using SixLabors.ImageSharp.PixelFormats;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -9,8 +8,8 @@ using System.IO;
 namespace ImperatorToCK3.CommonUtils.Map;
 
 internal sealed class ProvinceDefinitions : IdObjectCollection<ulong, ProvinceDefinition> {
-	internal Dictionary<Rgb24, ulong> ColorToProvinceDict { get; } = [];
-	internal Dictionary<ulong, Rgb24> ProvinceToColorDict { get; } = [];
+	internal Dictionary<ProvinceColor, ulong> ColorToProvinceDict { get; } = [];
+	internal Dictionary<ulong, ProvinceColor> ProvinceToColorDict { get; } = [];
 
 	internal void LoadDefinitions(string definitionsFilename, ModFilesystem modFS) {
 		string? definitionsFilePath = GetDefinitionsFilePath(definitionsFilename, modFS);
@@ -62,7 +61,7 @@ internal sealed class ProvinceDefinitions : IdObjectCollection<ulong, ProvinceDe
 		var id = ParseProvinceId(span, ref pos);
 		AddOrReplace(new ProvinceDefinition(id));
 
-		var color = new Rgb24(
+		var color = new ProvinceColor(
 			ParseColorComponent(span, ref pos, "r"),
 			ParseColorComponent(span, ref pos, "g"),
 			ParseColorComponent(span, ref pos, "b")

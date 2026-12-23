@@ -26,9 +26,15 @@ internal sealed class DNA {
 
 	public IEnumerable<string> DNALines {
 		get {
-			foreach (var kvp in colorDNAValues) yield return $"{kvp.Key}={{ {kvp.Value} }}";
-			foreach (var kvp in morphDNAValues) yield return $"{kvp.Key}={{ {kvp.Value} }}";
-			foreach (var kvp in accessoryDNAValues) yield return $"{kvp.Key}={{ {kvp.Value} }}";
+			foreach (var kvp in colorDNAValues) {
+				yield return $"{kvp.Key}={{ {kvp.Value} }}";
+			}
+			foreach (var kvp in morphDNAValues) {
+				yield return $"{kvp.Key}={{ {kvp.Value} }}";
+			}
+			foreach (var kvp in accessoryDNAValues) {
+				yield return $"{kvp.Key}={{ {kvp.Value} }}";
+			}
 		}
 	}
 
@@ -47,12 +53,15 @@ internal sealed class DNA {
 	public void WriteGenes(StringBuilder sb) {
 		sb.AppendLine("\t\tgenes={");
 
-		foreach (var kvp in colorDNAValues)
+		foreach (var kvp in colorDNAValues) {
 			sb.Append("\t\t\t").Append(kvp.Key).Append("={ ").Append(kvp.Value).AppendLine(" }");
-		foreach (var kvp in morphDNAValues)
+		}
+		foreach (var kvp in morphDNAValues) {
 			sb.Append("\t\t\t").Append(kvp.Key).Append("={ ").Append(kvp.Value).AppendLine(" }");
-		foreach (var kvp in accessoryDNAValues)
+		}
+		foreach (var kvp in accessoryDNAValues) {
 			sb.Append("\t\t\t").Append(kvp.Key).Append("={ ").Append(kvp.Value).AppendLine(" }");
+		}
 
 		sb.AppendLine("\t\t}");
 	}

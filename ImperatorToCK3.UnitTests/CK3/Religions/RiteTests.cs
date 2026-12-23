@@ -81,4 +81,81 @@ public class RiteTests {
 		Assert.Equal("test_faith", parsed.FaithId);
 		Assert.Equal(["tenet_a", "doctrine_a"], parsed.DoctrineIds);
 	}
+
+	[Fact]
+	public void MainlineRiteCopiesTenetSelectionPairsFromFaith() {
+		var religion = CreateTestReligion(out var religions);
+		var parser = new FaithDataParser(new ColorFactory());
+		var faithData = parser.Parse(new BufferedReader("""
+			{
+				faith_details = {
+					religion = test_religion
+					color = rgb { 10 20 30 }
+				}
+				tenet_selection_pair = {
+					requires_dlc_flag = dlc_one
+					tenet = tenet_one
+					fallback_tenet = tenet_fallback
+				}
+				tenet_selection_pair = {
+					tenet = tenet_two
+				}
+			}
+			"""));
+		var faith = new Faith("test_faith", faithData, religion);
+
+		var rite = Rite.CreateMainlineRite(faith);
+
+		rite.TenetSelectionPairs.Should().Equal(
+			new TenetSelectionPair("dlc_one", "tenet_one", "tenet_fallback"),
+			new TenetSelectionPair(null, "tenet_two", null)
+		);
+
+		var serialized = rite.Serialize(indent: "", withBraces: true);
+		serialized.Should().ContainAll(
+			"tenet_selection_pair = {",
+			"requires_dlc_flag = dlc_one",
+			"tenet = tenet_one",
+			"fallback_tenet = tenet_fallback",
+			"tenet = tenet_two"
+		);
+		Assert.Equal(2, CountOccurrences(serialized, "tenet_selection_pair = {"));
+
+		var parsed = new Rite("test_faith", new BufferedReader(serialized), religions, new ColorFactory());
+		parsed.TenetSelectionPairs.Should().Equal(rite.TenetSelectionPairs);
+	}
+
+	[Fact]
+	public void ParsedRiteKeepsTenetSelectionPairsWhenSerialized() {
+		CreateTestReligion(out var religions);
+		var reader = new BufferedReader("""
+			{
+				faith = test_faith
+				tenet_selection_pair = {
+					requires_dlc_flag = dlc_one
+					tenet = tenet_one
+				}
+			}
+			""");
+		var rite = new Rite("test_rite", reader, religions, new ColorFactory());
+
+		var serialized = PDXSerializer.Serialize(rite);
+
+		serialized.Should().ContainAll(
+			"tenet_selection_pair = {",
+			"requires_dlc_flag = dlc_one",
+			"tenet = tenet_one"
+		);
+		Assert.Equal(1, CountOccurrences(serialized, "tenet_selection_pair = {"));
+	}
+
+	private static int CountOccurrences(string text, string substring) {
+		int count = 0;
+		int index = 0;
+		while ((index = text.IndexOf(substring, index, System.StringComparison.Ordinal)) >= 0) {
+			++count;
+			index += substring.Length;
+		}
+		return count;
+	}
 }
