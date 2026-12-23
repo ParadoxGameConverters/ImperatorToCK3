@@ -230,8 +230,11 @@ link = { ck3 = makkhalist ir = ajivika }
 
 
 # Christianity
+link = { ck3 = byzantine_rite ir = orthodox } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
 link = { ck3 = orthodox ir = orthodox } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
+link = { ck3 = roman_rite ir = catholic } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
 link = { ck3 = catholic ir = catholic } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
+link = { ck3 = armenian_rite ir = apostolic } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
 link = { ck3 = armenian_apostolic ir = apostolic } # https://steamcommunity.com/sharedfiles/filedetails/?id=3098496649
 @catholic_regions = "irRegion = atlas_region irRegion = central_italy_region irRegion = lusitania_region irRegion = germania_region irRegion = transalpine_gaul_region irRegion = gallaecia_region irRegion = pannonia_region irRegion = bohemia_area irRegion = bohemia_region irRegion = illyria_region irRegion = magna_graecia_region irRegion = belgica_region irRegion = vistulia_region irRegion = venedia_region irRegion = central_gaul_region irRegion = germania_superior_region irRegion = contestania_region irRegion = armorica_region irRegion = mauretainia_region irRegion = aquitaine_region irRegion = tarraconensis_region irRegion = cisalpine_gaul_region irRegion = africa_region irRegion = numidia_region irRegion = rhaetia_region irRegion = baetica_region irRegion = scandinavia_region"
 @coptic_regions = "irRegion = arabia_felix_region irRegion = arabia_region irRegion = cyrenaica_region irRegion = fezzan_region irRegion = lower_egypt_region irRegion = nubia_region irRegion = lower_nubia_region irRegion = punt_region irRegion = upper_egypt_region"
@@ -245,12 +248,15 @@ link = { ck3 = donatism ir = christianity irRegion = africa_region } # TFE
 link = { ck3 = macedonianism ir = christianity irRegion = macedonia_region } # TFE
 link = { ck3 = adamites ir = christianity ck3Province = 4648 ck3Province = 4649 ck3Province = 4650 ck3Province = 4651 ck3Province = 4652 ck3Province = 4653 ck3Province = 4654 } # TFE
 ## general or with heresiesInHistoricalAreas disabled
+link = { ck3 = armenian_rite ir = christianity @after_chalcedon irRegion = armenia_region }
 link = { ck3 = armenian_apostolic ir = christianity @after_chalcedon irRegion = armenia_region }
+link = { ck3 = armenian_rite ir = christianity @after_chalcedon historicalTag=ARM }
 link = { ck3 = armenian_apostolic ir = christianity @after_chalcedon historicalTag=ARM }
 link = { ck3 = insular_celtic ir = christianity irRegion = caledonia_region irRegion = britain_region }
-link = { ck3 = coptic ir = christianity @after_chalcedon @coptic_regions } # TFE
-link = { ck3 = coptic_rite ir = christianity @after_chalcedon @coptic_regions } # vanilla CK3 1.20 fallback
+link = { ck3 = coptic_rite ir = christianity @after_chalcedon @coptic_regions }
+link = { ck3 = coptic ir = christianity @after_chalcedon @coptic_regions }
 link = { ck3 = circassian_christianity ir = christianity @after_nestorian_schism irRegion = taurica_region irRegion = scythia_region irRegion = sarmatia_asiatica_region } # Rajas faith; Not actually related to the Nestorian schism, from Wikipedia: Christianity likely entered Circassia between the 3rd and 5th century.
+link = { ck3 = georgian_rite ir = christianity @after_nestorian_schism irRegion = taurica_region irRegion = albania_region irRegion = colchis_region }
 # indian_catholic only exists in Rajas of India, so use nestorian as fallback for its regions
 @indian_catholic_regions = "irRegion = maru_region irRegion = gandhara_region irRegion = madhyadesa_region irRegion = pracya_region irRegion = vindhyaprstha_region irRegion = dravida_region irRegion = karnata_region irRegion = avanti_region irRegion = aparanta_region"
 @nestorian_regions = "@indian_catholic_regions irRegion = assyria_region irRegion = mesopotamia_region irRegion = persis_region irRegion = media_region irRegion = bactriana_region irRegion = gedrosia_region irRegion = ariana_region irRegion = parthia_region irRegion = tibet_region irRegion = himalayan_region irRegion = sogdiana_region irRegion = burma_region irRegion = xu_region irRegion = yang_region irRegion = yi_region irRegion = yong_region irRegion = you_region irRegion = yu_region irRegion = shuofang_region irRegion = qing_region irRegion = nanzhong_region irRegion = liang_region irRegion = jing_region irRegion = jiao_region irRegion = ji_region irRegion = bing_region irRegion = pyu_region irRegion = funan_region irRegion = suvarnabhumi_region irRegion = austronesia_region irRegion = wa_region irRegion = jin_region irRegion = modong_region irRegion = mobei_region irRegion = xiyu_region irRegion = scytho_siberian_region" # Modified to include Asia
@@ -260,9 +266,13 @@ link = { ck3 = chalcedonian ir = christianity @after_chalcedon } # TFE fallback
 link = { ck3 = nicene ir = christianity } # TFE fallback
 ## for conversions that don't have a united Nicene/Chalcedonian faith
 @after_acacian_schism = "date_gte = 484.3.22"
+link = { ck3 = roman_rite ir = christianity @after_acacian_schism @catholic_regions }
 link = { ck3 = catholic ir = christianity @after_acacian_schism @catholic_regions }
+link = { ck3 = byzantine_rite ir = christianity @after_acacian_schism }
 link = { ck3 = orthodox ir = christianity @after_acacian_schism }
+link = { ck3 = roman_rite ir = christianity @catholic_regions }
 link = { ck3 = catholic ir = christianity @catholic_regions }
+link = { ck3 = byzantine_rite ir = christianity } # vanilla CK3 fallback
 link = { ck3 = orthodox ir = christianity } # vanilla CK3 fallback
 
 # Islam
@@ -405,8 +415,8 @@ link = { ck3 = slavic_pagan ir = slavic_pagan }
 link = { ck3 = finnish_pagan ir = finnish_pagan }
 link = { ck3 = kushitism_pagan ir = kushitism_pagan }
 link = { ck3 = zun_pagan ir = zun_pagan }
-link = { ck3 = coptic ir = coptic } # TFE
-link = { ck3 = coptic_rite ir = coptic } # vanilla CK3 1.20 fallback
+link = { ck3 = coptic_rite ir = coptic }
+link = { ck3 = coptic ir = coptic }
 link = { ck3 = nestorian ir = nestorian }
 link = { ck3 = insular_celtic ir = insular }
 link = { ck3 = iconoclast ir = iconoclast }
