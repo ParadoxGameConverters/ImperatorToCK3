@@ -716,7 +716,6 @@ internal sealed class World {
 			mappingsToUse = "invictus_to_vanilla_ck3";
 		} else {
 			mappingsToUse = "vanilla_ir_to_vanilla_ck3";
-			Logger.Warn("Support for non-Invictus Imperator saves is deprecated.");
 		}
 		
 		Logger.Info($"Using province mappings: {mappingsToUse}");
