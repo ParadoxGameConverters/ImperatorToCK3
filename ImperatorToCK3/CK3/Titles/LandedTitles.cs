@@ -2231,10 +2231,10 @@ internal sealed partial class Title {
 			var titlesFromImperator = GetCountriesImportedFromImperator();
 			
 			var councilPositionToSourcesDict = new Dictionary<string, string[]> {
-				["councillor_court_chaplain"] = ["office_augur", "office_pontifex", "office_high_priest_monarchy", "office_high_priest", "office_wise_person", "office_sacrificer"],
-				["councillor_chancellor"] = ["office_censor", "office_foreign_minister", "office_arbitrator", "office_elder", "office_prime_minister", "office_proconsul"],
-				["councillor_steward"] = ["office_praetor", "office_magistrate", "office_steward", "office_steward_republic", "office_tribune_of_the_treasury"],
-				["councillor_marshal"] = ["office_tribune_of_the_soldiers", "office_marshal", "office_master_of_the_guard", "office_warchief", "office_bodyguard", "office_quartermaster", "office_grandadmiral", "office_grandadmiral_republic"],
+				["councillor_court_chaplain"] = ["office_augur", "office_pontifex", "office_high_priest_monarchy", "office_high_priest", "office_wise_person", "office_sacrificer", "office_flamen", "office_master_of_ceremonies", "office_zeal"],
+				["councillor_chancellor"] = ["office_censor", "office_foreign_minister", "office_arbitrator", "office_elder", "office_prime_minister", "office_proconsul", "office_praetor_foreign", "office_ambassador"],
+				["councillor_steward"] = ["office_praetor", "office_magistrate", "office_steward", "office_steward_republic", "office_tribune_of_the_treasury", "office_quaestor" , "office_cocensor", "office_finance", "office_secretary"],
+				["councillor_marshal"] = ["office_tribune_of_the_soldiers", "office_marshal", "office_master_of_the_guard", "office_warchief", "office_bodyguard", "office_quartermaster", "office_grandadmiral", "office_grandadmiral_republic", "office_tribune_military", "office_tribune", "office_admiral"],
 				["councillor_spymaster"] = [], // No equivalents found in Imperator.
 			};
 
@@ -2244,10 +2244,11 @@ internal sealed partial class Title {
 				["court_physician_court_position"] = ["office_physician", "office_republic_physician", "office_apothecary"],
 				["court_tutor_court_position"] = ["office_royal_tutor"],
 				["chronicler_court_position"] = ["office_philosopher", "office_lector"], // From I:R wiki: philosopher "supervises libraries and the gathering and protection of knowledge"
-				["cave_hermit_court_position"] = ["office_wise_person"]
+				["cave_hermit_court_position"] = ["office_wise_person"],
+				["master_of_horse_court_position"] = ["office_master_of_the_horse"]
 			};
 
-			string[] ignoredOfficeTypes = ["office_plebeian_aedile"];
+			string[] ignoredOfficeTypes = ["office_plebeian_aedile", "office_justice", "office_curule_aedile", "office_plebeian_tribune"];
 
 			// Log all unhandled office types.
 			var irOfficeTypesFromSave = irOfficeJobs.Select(j => j.OfficeType).ToFrozenSet();
