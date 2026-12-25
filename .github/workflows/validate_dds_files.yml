@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-15
     steps:
     - uses: actions/checkout@v7
-    - uses: mfinelli/setup-imagemagick@v8
+    - uses: mfinelli/setup-imagemagick@v9
       with:
         install-libfuse2: true
     - name: "Install Wand library"
