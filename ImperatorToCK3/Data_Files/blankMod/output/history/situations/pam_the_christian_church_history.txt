@@ -1,0 +1,96 @@
+﻿#####################
+# CHRISTIAN CHURCH  #
+#####################
+
+###
+# IRToCK3 Notes (There's probably a lot more than what will be shown here, but this is some stuff I noticed from a quick look through of the situation file)
+###
+
+# Every year, the Christian Church situation triggers `pam_the_christian_church_yearly_on_action`, which for now mainly just triggers catalysts based on certain conditions around Europe. It's associated content includes:
+## `pam_the_christian_church_non_christian_kingdom_in_europe_catalyst_effect`: This triggers a catalyst if there is a non-Christian Kingdom+ with its capital in Europe (and marks them with a variable to prevent the same ruler from triggering this every year). This will likely need to be changed to account for the fact that Christianity might not become too dominant in Europe, at least right away, and it's completely possible that Christianity spreads more outside of Europe than in it. So, if we keep it centered around Europe, there will likely need to be something setup so that this can only trigger when Christianity spreads enough throughout Europe. But if we want to consider this outside of Europe as well (or in place of Europe), we might need to look into using global variable lists and predefined regions so that we can dynamically track which regions we are concerned about.
+## `pam_the_christian_church_catholic_hof_weak_papal_state_control_catalyst_effect`: This triggers a catalyst if the person holding the Papal States' preferred capital isn't Catholic, Chalcedonian, or their Faith doesn't have the Ecumenical doctrine. This is already dynamic enough where it doesn't reference a specific County, so nothing needs to be changed there, but we will likely need to set something up (probably through a variable) that indicates the Papal States are important enough in Christianity for this catalyst to be relevant. For example, if the Church Situation starts before the Papal States are properly setup (whether we force that to be in Rome or somewhere else), it wouldn't make sense to have this trigger yet.
+## `pam_the_christian_church_byzantine_emperor_non_christian_catalyst_effect`: This triggers a catalyst if someone holds either the ERE empire/hegemony titles and isn't Christian (it uses a variable so that this can only be triggered once, though that variable is removed when it's detected that the ERE holder is Christian, allowing it to trigger again later). This will likely need to be changed so that it's only relevant if they officially adopt Christianity in the first place, and will likely need to be changed to include the WRE as well (unified Rome too?)
+
+# Every year, the situation triggers `pam_update_schism_rite_variables_effect` (as long as the schism isn't actively happening/has happened), which is centered around tracking which Rite is considered the "mainline" Rite, and which is the "competitor" Rite.
+## It's setup so that if the Roman Rite is Chalcedonian's Main Rite, it's saved in the `schism_mainline_rite` variable, while the Greek Rite is saved in the `schism_competitor_rite` variable, or vice versa if the Greek Rite is the Main Rite. If neither of these two specific Rites are the Main Rite, then it defaults to setting the Roman Rite as the `schism_mainline_rite`. These then determine what the "mainline"/"competitor" Faiths are, which people can choose which to follow through a decision.
+## Once we figure out how we want to handle the Christianity evolution stuff, we can probably figure out how best to change this. If we decide to force the Roman/Greek (Catholic/Orthodox) split exactly as it exists in the base game, then leaving things as is might make sense. But if we decide to make it more dynamic, we'll need to look into everything related to the schism so it isn't focused solely on Catholicism vs Orthodox, and allows more dynamic religion setups to be considered.
+
+# The situation's entire on_monthly block seems focused on the Investiture Controversy. Overall, the Investiture content will need to be changed so that it only really starts triggering when it becomes relevant (given that this started historically because secular rulers were claiming authority to install bishops/etc, that should probably be reflected in game somehow. It will likely require the Papal States to have been properly setup beforehand, and secular rulers should in someway be allowed to interfere in assigning bishops/priests in their realm that then eventually starts triggering the Controversy content).
+
+# The situation's participant groups depend on the character's faith, and whether they are ecumenical or heretical (with the most prominent ecumenical faith being the "main power" participants). Depending on how we decide to handle the Christianity setup, this might need to be changed. If we decide to start this situation after an ecumenical council, we could have faiths that adhere to that council be given the Ecumenical doctrine, and everyone else won't get it, making them heretical.
+
+# The situation's on_start block deals with a lot of participant and title setup that will likely need to be changed based around how we decide to handle the Christianity evolution. Most will likely be changed to a dedicated effect so that we can easily change things based around the given situation.
+
+###
+# Base Game Situation Setup
+###
+-1.1.1 = {
+	effect = {
+		if = {
+			limit = {
+				has_pam_dlc_trigger = yes
+				# IRToCK3: For now, preventing the Christian Church situation from starting since there's a lot that needs to be looked into and considered, and it might be better to do that as the Judaism/Christianity evolution work gets done, so all of the changes can properly be made.
+				## If this is being started dynamically in game, it likely shouldn't start right away, instead requiring Christianity to have developed enough first. (i.e. With S&S, the base game has this start in 325 with the First Council of Nicaea. If we force a historical evolution, we could start it then, or if we make it more dyanamic, during an "influential" ecumenical council).
+				always = no
+
+				# IRToCK3: Will likely make it so starting the Christian Church situation requires at least one Christian faith to not be dead (have at least one county/character following it), to make sure this only actually starts if Christianity formed in Imperator.
+				# After the Judaism/Christianity evolution work has been finished, this should be changed to allow it to start dynamically when Christianity forms in CK3 (if it didn't form in Imperator).
+				# religion:christianity ?= {
+				# 	any_faith = { is_dead_faith = no }
+				# }
+			} 
+			start_situation = {
+				type = the_christian_church
+			}
+		}		
+	}
+}
+
+# IRToCK3: Won't change the phases for now. Will likely look into what should be done after the Judaism/Christianity evolution work is implemented.
+867.1.1 = {
+	effect = {
+		if = {
+			limit = { has_pam_dlc_trigger = yes }
+			situation:the_christian_church ?= {
+				situation_top_sub_region = {
+					change_phase = { phase = fragile_unity }
+				}
+			}
+		}		
+	}
+}
+
+1054.7.16 = {
+	effect = {
+		if = {
+			limit = { has_pam_dlc_trigger = yes }
+			set_global_variable = pam_great_schism_decision_taken
+		}
+	}
+}
+
+1066.1.1 = {
+	effect = {
+		if = {
+			limit = { has_pam_dlc_trigger = yes }
+			situation:the_christian_church ?= {
+				situation_top_sub_region = {
+					change_phase = { phase = reform_phase }
+				}
+			}
+		}		
+	}
+}
+
+1178.1.1 = {
+	effect = {
+		if = {
+			limit = { has_pam_dlc_trigger = yes }
+			situation:the_christian_church ?= {
+				situation_top_sub_region = {
+					change_phase = { phase = crusade_phase }
+				}
+			}
+		}
+	}
+}

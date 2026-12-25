@@ -35,7 +35,10 @@ internal sealed class FaithDataParser(ColorFactory colorFactory) {
 		parser.RegisterKeyword("localization", reader => ParseLocalization(reader, faithData.Localization));
 		// Generic keywords, like cultures, origin and historical names.
 		parser.RegisterRegex(CommonRegexes.Catchall, (reader, keyword) => {
-			faithData.Attributes.Add(new KeyValuePair<string, StringOfItem>(keyword, reader.GetStringOfItem()));
+			var item = reader.GetStringOfItem();
+			if (keyword != "historical") {
+				faithData.Attributes.Add(new KeyValuePair<string, StringOfItem>(keyword, item));
+			}
 		});
 		parser.ParseStream(faithReader);
 

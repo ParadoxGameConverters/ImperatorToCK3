@@ -1205,6 +1205,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		get => nobleFamilyOverride ?? parentCollection.TitleTypes.GetDefinition(Type)?.NobleFamily;
 		set => nobleFamilyOverride = value;
 	}
+	[SerializedName("nomad")] public bool? Nomad { get; set; }
 	[SerializedName("always_follows_primary_heir")] public bool? AlwaysFollowsPrimaryHeir { get; set; }
 	[SerializedName("de_jure_drift_disabled")] public bool? DeJureDriftDisabled { get; set; }
 	[SerializedName("can_be_named_after_dynasty")] public bool? CanBeNamedAfterDynasty { get; set; }
@@ -1222,6 +1223,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 	[SerializedName("personal_relation_entry")] public StringOfItem? PersonalRelationEntry { get; private set; }
 	[SerializedName("personal_relation_vassal")] public StringOfItem? PersonalRelationVassal { get; private set; }
 	[SerializedName("disable_regnal_numbers")] public string? DisableRegnalNumbers { get; set; }
+	[SerializedName("dlc_feature")] public String? DLCFeature { get; private set; }
 
 	public int? GetOwnOrInheritedDevelopmentLevel(Date date) {
 		// Latest date (<= date) takes precedence.
@@ -1290,6 +1292,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		parser.RegisterKeyword("destroy_on_succession", reader => DestroyOnSuccession = reader.GetBool());
 		parser.RegisterKeyword("no_automatic_claims", reader => NoAutomaticClaims = reader.GetBool());
 		parser.RegisterKeyword("noble_family", reader => NobleFamily = reader.GetBool());
+		parser.RegisterKeyword("nomad", reader => Nomad = reader.GetBool());
 		parser.RegisterKeyword("always_follows_primary_heir", reader => AlwaysFollowsPrimaryHeir = reader.GetBool());
 		parser.RegisterKeyword("de_jure_drift_disabled", reader => DeJureDriftDisabled = reader.GetBool());
 		parser.RegisterKeyword("can_be_named_after_dynasty", reader => CanBeNamedAfterDynasty = reader.GetBool());
@@ -1306,6 +1309,7 @@ internal sealed partial class Title : IPDXSerializable, IIdentifiable<string> {
 		parser.RegisterKeyword("personal_relation_entry", reader => PersonalRelationEntry = reader.GetStringOfItem());
 		parser.RegisterKeyword("personal_relation_vassal", reader => PersonalRelationVassal = reader.GetStringOfItem());
 		parser.RegisterKeyword("disable_regnal_numbers", reader => DisableRegnalNumbers = reader.GetString());
+		parser.RegisterKeyword("dlc_feature", reader => DLCFeature = reader.GetString());
 
 		parser.RegisterRegex(CommonRegexes.Catchall, (reader, token) => {
 			IgnoredTokens.Add(token);

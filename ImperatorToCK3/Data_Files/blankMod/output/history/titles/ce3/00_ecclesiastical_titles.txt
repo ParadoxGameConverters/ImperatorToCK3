@@ -1,0 +1,3 @@
+﻿# Since the base game puts the cardinal and ecclesiastical title histories in this folder instead
+# of the root history/titles folder, they will always load even when they realistically shouldn't.
+# This file is here just to make sure the base game file gets overwritten, so the titles don't load when they shouldn't.

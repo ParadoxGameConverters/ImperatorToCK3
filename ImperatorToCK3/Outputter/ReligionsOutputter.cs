@@ -135,6 +135,10 @@ internal static class ReligionsOutputter {
 
 		var sb = new StringBuilder();
 		foreach (var faith in faiths) {
+			if (faith.Religion.Id == "christianity_religion" || faith.Religion.Id == "islam_religion" || faith.Religion.Id == "dualism_religion") {
+				continue;
+			}
+
 			sb.AppendLine($"{faith.Id}={{");
 			sb.AppendLine("\t1.1.1={");
 			// In CK3 1.20+ faiths with no history entries, characters or counties count as
