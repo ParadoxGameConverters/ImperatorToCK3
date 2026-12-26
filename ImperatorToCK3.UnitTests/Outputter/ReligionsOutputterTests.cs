@@ -194,6 +194,69 @@ public class ReligionsOutputterTests {
 	}
 
 	[Fact]
+	public async Task OutputRitesPreventsAutoCreationForFaithsOmittedFromFaithHistory() {
+		var tempDir = CreateTempDir();
+		try {
+			var landedTitles = new Title.LandedTitles();
+			var religions = new ReligionCollection(landedTitles);
+
+			var christianity = new Religion("christianity_religion", new BufferedReader("{}"), religions);
+			christianity.Faiths.AddOrReplace(new Faith("christian_faith", new FaithData { ReligionId = "christianity_religion" }, christianity));
+			religions.AddOrReplace(christianity);
+
+			var otherReligion = new Religion("other_religion", new BufferedReader("{}"), religions);
+			otherReligion.Faiths.AddOrReplace(new Faith("other_faith", new FaithData { ReligionId = "other_religion" }, otherReligion));
+			religions.AddOrReplace(otherReligion);
+
+			religions.Rites.AddOrReplace(new Rite("roman_rite", new BufferedReader("faith = christian_faith"), religions, new ColorFactory()));
+			religions.Rites.AddOrReplace(new Rite("other_rite", new BufferedReader("faith = other_faith"), religions, new ColorFactory()));
+
+			await ReligionsOutputter.OutputReligionsAndHolySites(tempDir, religions, new TestCK3LocDB());
+
+			var ritesText = (await File.ReadAllTextAsync(
+				Path.Combine(tempDir, "common", "religion", "rite_types", "IRtoCK3_all_rites.txt"),
+				TestContext.Current.CancellationToken)).ReplaceLineEndings("\n");
+			Assert.Contains("roman_rite={\n\tfaith = christian_faith\n\tcreate = no", ritesText, StringComparison.Ordinal);
+			Assert.DoesNotContain("other_rite={\n\tfaith = other_faith\n\tcreate = no", ritesText, StringComparison.Ordinal);
+
+			var faithHistoryText = await File.ReadAllTextAsync(
+				Path.Combine(tempDir, "history", "faiths", "IRtoCK3_converter_faiths.txt"),
+				TestContext.Current.CancellationToken);
+			Assert.DoesNotContain("christian_faith={", faithHistoryText, StringComparison.Ordinal);
+			Assert.Contains("other_faith={", faithHistoryText, StringComparison.Ordinal);
+		} finally {
+			TryDeleteDir(tempDir);
+		}
+	}
+
+	[Theory]
+	[InlineData("create = yes")]
+	[InlineData("create = no")]
+	public async Task OutputRitesForcesCreateNoForFaithsOmittedFromFaithHistory(string inputCreateFlag) {
+		var tempDir = CreateTempDir();
+		try {
+			var landedTitles = new Title.LandedTitles();
+			var religions = new ReligionCollection(landedTitles);
+
+			var christianity = new Religion("christianity_religion", new BufferedReader("{}"), religions);
+			christianity.Faiths.AddOrReplace(new Faith("christian_faith", new FaithData { ReligionId = "christianity_religion" }, christianity));
+			religions.AddOrReplace(christianity);
+
+			religions.Rites.AddOrReplace(new Rite("roman_rite", new BufferedReader($"faith = christian_faith\n{inputCreateFlag}"), religions, new ColorFactory()));
+
+			await ReligionsOutputter.OutputReligionsAndHolySites(tempDir, religions, new TestCK3LocDB());
+
+			var ritesText = await File.ReadAllTextAsync(
+				Path.Combine(tempDir, "common", "religion", "rite_types", "IRtoCK3_all_rites.txt"),
+				TestContext.Current.CancellationToken);
+			Assert.Contains("create = no", ritesText, StringComparison.Ordinal);
+			Assert.Equal(1, CountOccurrences(ritesText, "create = "));
+		} finally {
+			TryDeleteDir(tempDir);
+		}
+	}
+
+	[Fact]
 	public async Task OutputHolySitesKeepsExistingLocalization() {
 		var tempDir = CreateTempDir();
 		try {

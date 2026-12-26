@@ -19,10 +19,17 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 	public OrderedSet<string> DoctrineIds { get; } = [];
 	public IReadOnlyList<TenetSelectionPair> TenetSelectionPairs => tenetSelectionPairs;
 
+	/// <summary>
+	/// When true, the rite is output with "create = no" so CK3 does not create it (and its parent faith)
+	/// at game start before it appears in history.
+	/// </summary>
+	public bool PreventAutoCreation { get; set; }
+
 	private readonly ReligionCollection religionCollection;
 	private readonly OrderedDictionary<string, StringOfItem> localization = [];
 	private readonly List<KeyValuePair<string, StringOfItem>> attributes = [];
 	private readonly List<TenetSelectionPair> tenetSelectionPairs = [];
+	private StringOfItem? createAttribute;
 
 	public Rite(
 		string id,
@@ -35,6 +42,7 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 
 		var parser = new Parser(implicitVariableHandling: true);
 		parser.RegisterKeyword("faith", reader => FaithId = reader.GetString());
+		parser.RegisterKeyword("create", reader => createAttribute = reader.GetStringOfItem());
 		parser.RegisterKeyword("color", reader => {
 			try {
 				Color = colorFactory.GetColor(reader);
@@ -108,6 +116,10 @@ internal sealed class Rite : IIdentifiable<string>, IPDXSerializable {
 
 		if (FaithId is not null) {
 			sb.Append(contentIndent).AppendLine($"faith = {FaithId}");
+		}
+		string? createValue = PreventAutoCreation ? "no" : createAttribute?.ToString();
+		if (createValue is not null) {
+			sb.Append(contentIndent).AppendLine($"create = {createValue}");
 		}
 		if (Color is not null) {
 			sb.Append(contentIndent).AppendLine($"color = {Color.Value.OutputRgb()}");
