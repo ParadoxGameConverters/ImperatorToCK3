@@ -59,13 +59,17 @@ internal sealed class ProvinceDefinitions : IdObjectCollection<ulong, ProvinceDe
 		int pos = 0;
 
 		var id = ParseProvinceId(span, ref pos);
-		AddOrReplace(new ProvinceDefinition(id));
-
 		var color = new ProvinceColor(
 			ParseColorComponent(span, ref pos, "r"),
 			ParseColorComponent(span, ref pos, "g"),
 			ParseColorComponent(span, ref pos, "b")
 		);
+		// Province 0 is a dummy, real provinces start from 1.
+		if (id == 0) {
+			return;
+		}
+
+		AddOrReplace(new ProvinceDefinition(id));
 		if (ProvinceToColorDict.ContainsKey(id)) {
 			Logger.Warn($"Duplicate province definition for id {id}, overwriting.");
 			ProvinceToColorDict[id] = color;

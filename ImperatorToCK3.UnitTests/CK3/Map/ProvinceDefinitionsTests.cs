@@ -55,6 +55,45 @@ public class ProvinceDefinitionsTests {
 	}
 
 	[Fact]
+	public void ProvinceIdZero_IsNotLoaded() {
+		const string testCK3Root = "TestFiles/CK3/game";
+		var ck3ModFs = new ModFilesystem(testCK3Root, new List<Mod>());
+
+		var provDefs = new ProvinceDefinitions();
+		provDefs.LoadDefinitions("definition.csv", ck3ModFs);
+
+		Assert.False(provDefs.ContainsKey(0));
+		Assert.False(provDefs.ProvinceToColorDict.ContainsKey(0));
+		Assert.False(provDefs.ColorToProvinceDict.ContainsKey(new ProvinceColor(0, 0, 0)));
+		Assert.Equal(3, provDefs.Count);
+		Assert.Equal(3, provDefs.ProvinceToColorDict.Count);
+		Assert.Equal(3, provDefs.ColorToProvinceDict.Count);
+	}
+
+	[Fact]
+	public void ProvinceIdZeroWithNonZeroColor_IsNotLoaded() {
+		string tempRoot = Path.Combine(Path.GetTempPath(), "ProvDefZeroTest", Guid.NewGuid().ToString("N"));
+		string mapDataDir = Path.Combine(tempRoot, "map_data");
+		Directory.CreateDirectory(mapDataDir);
+		File.WriteAllText(Path.Combine(mapDataDir, "definition.csv"), """
+			# comment
+			0;10;20;30;x;
+			1;0;0;0;x;
+			""");
+		var modFs = new ModFilesystem(tempRoot, new List<Mod>());
+		var provDefs = new ProvinceDefinitions();
+		provDefs.LoadDefinitions("definition.csv", modFs);
+
+		Assert.False(provDefs.ContainsKey(0));
+		Assert.False(provDefs.ProvinceToColorDict.ContainsKey(0));
+		Assert.False(provDefs.ColorToProvinceDict.ContainsKey(new ProvinceColor(10, 20, 30)));
+		Assert.True(provDefs.ContainsKey(1));
+		Assert.Equal(new ProvinceColor(0, 0, 0), provDefs.ProvinceToColorDict[1]);
+		Assert.Equal((ulong)1, provDefs.ColorToProvinceDict[new ProvinceColor(0, 0, 0)]);
+		try { Directory.Delete(tempRoot, recursive: true); } catch { }
+	}
+
+	[Fact]
 	public void ExceptionIsThrownOnUnparseableLine() {
 		const string ck3Root = "TestFiles/corruptedCK3/game";
 		// this definition.csv has a line with quoted province id
