@@ -793,6 +793,7 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 			Logger.Info($"Determining holy sites for faith {faith.Id}...");
 
 			var dynamicHolySiteBaronies = GetDynamicHolySiteBaroniesForFaith(faith, provincesByFaith);
+			RemoveBaronyIdsOfNonReplaceableSites(faith, replaceableSiteIds, dynamicHolySiteBaronies);
 			foreach (var holySiteId in faith.HolySiteIds.ToArray()) {
 				if (!HolySites.TryGetValue(holySiteId, out var holySite)) {
 					Logger.Warn($"Holy site with ID {holySiteId} not found!");
@@ -844,6 +845,31 @@ internal sealed class ReligionCollection(Title.LandedTitles landedTitles) : IdOb
 				}
 			}
 		}
+	}
+
+	// Removes baronies of non-replaceable holy sites from the dynamic holy site candidates, so that
+	// a replaceable site processed earlier can't claim e.g. Jerusalem's or Mecca's barony and create
+	// a second holy site in the same barony.
+	private void RemoveBaronyIdsOfNonReplaceableSites(
+		Faith faith,
+		OrderedSet<string> replaceableSiteIds,
+		List<Title> dynamicHolySiteBaronies
+	) {
+		HashSet<string> nonReplaceableBaronyIds = new(StringComparer.Ordinal);
+		foreach (var holySiteId in faith.HolySiteIds) {
+			if (replaceableSiteIds.Contains(holySiteId)) {
+				continue;
+			}
+			if (!HolySites.TryGetValue(holySiteId, out var holySite)) {
+				continue;
+			}
+			var barony = GetHolySiteBarony(holySite);
+			if (barony is not null) {
+				nonReplaceableBaronyIds.Add(barony.Id);
+			}
+		}
+
+		dynamicHolySiteBaronies.RemoveAll(barony => nonReplaceableBaronyIds.Contains(barony.Id));
 	}
 
 	// Returns a dictionary with CK3 provinces that are mapped to Imperator provinces, grouped by faith.
