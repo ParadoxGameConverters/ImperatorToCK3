@@ -4,6 +4,7 @@ using ImperatorToCK3.CK3;
 using ImperatorToCK3.CK3.Religions;
 using ImperatorToCK3.CommonUtils;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -12,6 +13,18 @@ using System.Threading.Tasks;
 namespace ImperatorToCK3.Outputter;
 
 internal static class ReligionsOutputter {
+	/// <summary>
+	/// Faiths of these religions are only created if a converted character/county follows them.
+	/// They are deliberately omitted from faith history so they are not available in the GUI at game start.
+	/// </summary>
+	private static readonly HashSet<string> religionsWithDeferredFaithCreation = new(StringComparer.Ordinal) {
+		"christianity_religion",
+		"islam_religion",
+		"dualism_religion",
+	};
+
+	private static bool ShouldMarkFaithCreatedInHistory(Faith faith) => !religionsWithDeferredFaithCreation.Contains(faith.Religion.Id);
+
 	public static async Task OutputReligionsAndHolySites(string outputModPath, ReligionCollection ck3ReligionCollection, CK3LocDB ck3LocDB) {
 		CreateReligionFolders(outputModPath);
 
@@ -115,6 +128,14 @@ internal static class ReligionsOutputter {
 
 		var sb = new StringBuilder();
 		foreach (var rite in ritesToOutput) {
+			if (rite.FaithId is not null
+				&& ck3ReligionCollection.GetFaith(rite.FaithId) is { } parentFaith
+				&& !ShouldMarkFaithCreatedInHistory(parentFaith)) {
+				// Scripted rites default to create = yes, which creates their parent faith at game start
+				// even when that faith has no created = yes history entry, characters or counties.
+				// Defer creation until the rite is referenced in character/county history.
+				rite.PreventAutoCreation = true;
+			}
 			sb.AppendLine($"{rite.Id}={PDXSerializer.Serialize(rite)}");
 		}
 
@@ -135,7 +156,7 @@ internal static class ReligionsOutputter {
 
 		var sb = new StringBuilder();
 		foreach (var faith in faiths) {
-			if (faith.Religion.Id == "christianity_religion" || faith.Religion.Id == "islam_religion" || faith.Religion.Id == "dualism_religion") {
+			if (!ShouldMarkFaithCreatedInHistory(faith)) {
 				continue;
 			}
 
