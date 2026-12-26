@@ -803,6 +803,47 @@ public class ReligionCollectionTests {
 	}
 
 	[Fact]
+	public void DetermineHolySites_DoesNotGenerateSiteInBaronyOfNonReplaceableSite() {
+		var imperatorReligions = new ImperatorReligionCollection(new ScriptValueCollection());
+
+		// CK3 province 12 is in b_site_barony5, which is the barony of ck3Faith's non-replaceable holy site holy_site_5.
+		var holySiteProvince = CreateImperatorProvince(1, popCount: 10, holySiteId: 1);
+		var otherProvince = CreateImperatorProvince(2, popCount: 5, holySiteId: 2);
+		var provinces = new ProvinceCollection {
+			CreateCk3Province(12, holySiteProvince),
+			CreateCk3Province(2, otherProvince),
+		};
+		var titles = CreateHolySiteTestTitles("c_county2={ b_barony2={province=2} }");
+
+		var religions = new ReligionCollection(titles);
+		religions.LoadHolySites(ck3ModFS);
+		religions.LoadReligions(ck3ModFS, colorFactory);
+
+		var replaceableSitesFile = Path.GetTempFileName();
+		try {
+			File.WriteAllText(
+				replaceableSitesFile,
+				"ck3Faith = { holy_site_1 holy_site_2 holy_site_3 holy_site_4 }");
+			religions.LoadReplaceableHolySites(replaceableSitesFile);
+
+			religions.DetermineHolySites(
+				provinces,
+				imperatorReligions,
+				new HolySiteEffectMapper("TestFiles/configurables/holy_site_effect_mappings.txt"),
+				new Date("476.1.1")
+			);
+		} finally {
+			File.Delete(replaceableSitesFile);
+		}
+
+		var faith = religions.GetFaith("ck3Faith");
+		Assert.NotNull(faith);
+		faith.HolySiteIds.Should().Contain("holy_site_5");
+		religions.HolySites.ContainsKey("IRtoCK3_b_barony2_ck3Faith").Should().BeTrue();
+		religions.HolySites.ContainsKey("IRtoCK3_b_site_barony5_ck3Faith").Should().BeFalse();
+	}
+
+	[Fact]
 	public void GenerateMissingReligiousHeads_SkipsChristianityWhenItDoesNotExistInImperator() {
 		var titles = new Title.LandedTitles();
 		var papalStates = titles.Add("k_papal_state");
