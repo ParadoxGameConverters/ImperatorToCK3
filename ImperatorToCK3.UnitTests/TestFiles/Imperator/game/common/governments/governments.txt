@@ -1,2 +1,1 @@
 aristocratic_republic = { type=republic }
-imperial_cult = { type=monarchy }

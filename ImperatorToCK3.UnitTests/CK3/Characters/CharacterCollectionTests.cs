@@ -543,50 +543,54 @@ public class CharacterCollectionTests {
 		Assert.Equal(expectedUnrest, unrestValue, precision: 5);
 	}
 
-	[Fact]
-	public void ImperialCultRulerIsMarkedAtBookmarkDate() {
+	[Theory]
+	[InlineData("imperial_cult")]
+	[InlineData("spartan_imperial_cult")]
+	[InlineData("aristocratic_republic")]
+	[InlineData("despotic_monarchy")]
+	[InlineData("tribal_chiefdom")]
+	public void ImperatorGovernmentVariableIsSetOnRuler(string government) {
 		var bookmarkDate = new Date(867, 1, 1);
 		var characters = new CharacterCollection();
-		var holder = new Character("imperial_cult_ruler", "Ruler", new Date(800, 1, 1), characters) {
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
 			FromImperator = true
 		};
 		characters.Add(holder);
 
 		var landedTitles = new Title.LandedTitles();
-		var empire = landedTitles.Add("e_imperial_cult");
+		var empire = landedTitles.Add("e_imperator_country");
 		empire.SetHolder(holder, bookmarkDate);
 		var imperatorCountry = new Country(1) { Tag = "ROM" };
-		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperial_cult");
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), government);
 		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
 
-		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
 
-		AssertImperialCultMarker(holder, bookmarkDate, shouldBePresent: true);
+		AssertGovernmentVariable(holder, bookmarkDate, government);
 	}
 
 	[Fact]
-	public void NonImperialCultRulerIsNotMarked() {
+	public void ImperatorGovernmentVariableIsNotAddedWhenGovernmentIsMissing() {
 		var bookmarkDate = new Date(867, 1, 1);
 		var characters = new CharacterCollection();
-		var holder = new Character("regular_ruler", "Ruler", new Date(800, 1, 1), characters) {
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
 			FromImperator = true
 		};
 		characters.Add(holder);
 
 		var landedTitles = new Title.LandedTitles();
-		var empire = landedTitles.Add("e_regular");
+		var empire = landedTitles.Add("e_imperator_country");
 		empire.SetHolder(holder, bookmarkDate);
 		var imperatorCountry = new Country(1) { Tag = "ROM" };
-		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperium");
 		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
 
-		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
 
-		AssertImperialCultMarker(holder, bookmarkDate, shouldBePresent: false);
+		AssertGovernmentVariable(holder, bookmarkDate, expectedGovernment: null);
 	}
 
 	[Fact]
-	public void ImperialCultMarkerIsAddedToBookmarkHolderInsteadOfPreviousRuler() {
+	public void ImperatorGovernmentVariableIsAddedToBookmarkHolderInsteadOfPreviousRuler() {
 		var bookmarkDate = new Date(867, 1, 1);
 		var characters = new CharacterCollection();
 		var previousRuler = new Character("previous_ruler", "Previous", new Date(800, 1, 1), characters) {
@@ -599,31 +603,31 @@ public class CharacterCollectionTests {
 		characters.Add(currentRuler);
 
 		var landedTitles = new Title.LandedTitles();
-		var empire = landedTitles.Add("e_imperial_cult");
+		var empire = landedTitles.Add("e_imperator_country");
 		empire.SetHolder(previousRuler, new Date(850, 1, 1));
 		empire.SetHolder(currentRuler, new Date(860, 1, 1));
 		var imperatorCountry = new Country(1) { Tag = "ROM" };
-		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "spartan_imperial_cult");
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "aristocratic_republic");
 		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
 
-		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
 
-		AssertImperialCultMarker(previousRuler, bookmarkDate, shouldBePresent: false);
-		AssertImperialCultMarker(currentRuler, bookmarkDate, shouldBePresent: true);
+		AssertGovernmentVariable(previousRuler, bookmarkDate, expectedGovernment: null);
+		AssertGovernmentVariable(currentRuler, bookmarkDate, "aristocratic_republic");
 	}
 
 	[Fact]
-	public void ImperialCultMarkerIsAddedOnlyOnceWhenRulerHoldsMultipleImperialCultTitles() {
+	public void ImperatorGovernmentVariableIsAddedOnlyOnceWhenRulerHoldsMultipleTitles() {
 		var bookmarkDate = new Date(867, 1, 1);
 		var characters = new CharacterCollection();
-		var holder = new Character("imperial_cult_ruler", "Ruler", new Date(800, 1, 1), characters) {
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
 			FromImperator = true
 		};
 		characters.Add(holder);
 
 		var landedTitles = new Title.LandedTitles();
-		var empire = landedTitles.Add("e_imperial_cult");
-		var kingdom = landedTitles.Add("k_imperial_cult");
+		var empire = landedTitles.Add("e_imperator_country");
+		var kingdom = landedTitles.Add("k_imperator_country");
 		empire.SetHolder(holder, bookmarkDate);
 		kingdom.SetHolder(holder, bookmarkDate);
 		var imperatorCountry1 = new Country(1) { Tag = "ROM" };
@@ -633,27 +637,27 @@ public class CharacterCollectionTests {
 		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry1);
 		SetPrivateProperty(kingdom, nameof(Title.ImperatorCountry), imperatorCountry2);
 
-		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
 
 		var effectsField = holder.History.Fields["effects"];
-		var markerCount = effectsField.DateToEntriesDict.Values
+		var variableCount = effectsField.DateToEntriesDict.Values
 			.SelectMany(entries => entries)
-			.Count(entry => entry.Value.ToString()?.Contains("irtock3_imperial_cult_ruler", StringComparison.Ordinal) == true);
-		Assert.Equal(1, markerCount);
+			.Count(entry => entry.Value.ToString()?.Contains("irtock3_ir_gov", StringComparison.Ordinal) == true);
+		Assert.Equal(1, variableCount);
 	}
 
 	[Fact]
-	public void MarkImperialCultRulersIgnoresTitleWithoutHolder() {
+	public void SetImperatorGovernmentVariablesIgnoresTitleWithoutHolder() {
 		var bookmarkDate = new Date(867, 1, 1);
 		var characters = new CharacterCollection();
 
 		var landedTitles = new Title.LandedTitles();
-		var empire = landedTitles.Add("e_imperial_cult");
+		var empire = landedTitles.Add("e_imperator_country");
 		var imperatorCountry = new Country(1) { Tag = "ROM" };
 		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperial_cult");
 		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
 
-		Exception? exception = Record.Exception(() => characters.MarkImperialCultRulers(landedTitles, bookmarkDate));
+		Exception? exception = Record.Exception(() => characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate));
 
 		Assert.Null(exception);
 	}
@@ -899,13 +903,20 @@ public class CharacterCollectionTests {
 		return term;
 	}
 
-	private static void AssertImperialCultMarker(Character character, Date date, bool shouldBePresent) {
+	private static void AssertGovernmentVariable(Character character, Date date, string? expectedGovernment) {
+		const string variableName = "irtock3_ir_gov";
 		var effectsField = character.History.Fields["effects"];
-		var matchingEffectCount = effectsField.DateToEntriesDict
-			.Where(pair => pair.Key == date)
-			.SelectMany(pair => pair.Value)
-			.Count(entry => entry.Value.ToString()?.Contains("set_variable = irtock3_imperial_cult_ruler", StringComparison.Ordinal) == true);
-		Assert.Equal(shouldBePresent ? 1 : 0, matchingEffectCount);
+		var effectStrings = effectsField.DateToEntriesDict.TryGetValue(date, out var entries)
+			? entries.Select(entry => entry.Value.ToString() ?? string.Empty).ToArray()
+			: [];
+
+		if (expectedGovernment is null) {
+			Assert.DoesNotContain(effectStrings, effect => effect.Contains(variableName, StringComparison.Ordinal));
+			return;
+		}
+
+		var expectedEffect = $"set_variable = {{ name = {variableName} value = flag:{expectedGovernment} }}";
+		Assert.Single(effectStrings, effect => effect.Contains(expectedEffect, StringComparison.Ordinal));
 	}
 
 	private static double ExtractVariableValue(string line) {

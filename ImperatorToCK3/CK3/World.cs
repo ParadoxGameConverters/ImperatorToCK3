@@ -400,9 +400,8 @@ internal sealed class World {
 		// needed for Dynastic Cycle script are calculated and stores as character variables.
 		Characters.CalculateChineseDynasticCycleVariables(LandedTitles, impWorld.EndDate, config.CK3BookmarkDate);
 
-		// Mark rulers of countries converted from Imperial Cult governments so the game start script
-		// can set them up as temporal Heads of Faith.
-		Characters.MarkImperialCultRulers(LandedTitles, config.CK3BookmarkDate);
+		// Store each ruler's Imperator government ID for the game start script.
+		Characters.SetImperatorGovernmentVariables(LandedTitles, config.CK3BookmarkDate);
 		
 		// After the purging of unneeded characters, we should clean up the title history.
 		LandedTitles.CleanUpHistory(Characters, config.CK3BookmarkDate);
