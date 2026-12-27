@@ -40,6 +40,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<TestFiles Include="TestFiles/**/*.*" />
+		<TestFiles Include="..\ImperatorToCK3\Data_Files\blankMod\output\common\on_action\IRToCK3_on_actions.txt.liquid" />
 	</ItemGroup>
 	<ItemGroup>
 		<ConfigurableFiles Include="..\ImperatorToCK3/Data_Files/configurables/imperator_mods.txt" />

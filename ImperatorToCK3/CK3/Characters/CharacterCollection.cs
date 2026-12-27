@@ -1357,4 +1357,26 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 			holder.History.AddFieldValue(ck3BookmarkDate, "effects", "effect", new StringOfItem(effectStr));
 		}
 	}
+
+	/// <summary>
+	/// Marks rulers of countries converted from Imperator's Imperial Cult government with a variable
+	/// checked by the converter's game start script.
+	/// </summary>
+	internal void MarkImperialCultRulers(Title.LandedTitles titles, Date ck3BookmarkDate) {
+		HashSet<string> markedHolderIds = new(StringComparer.Ordinal);
+		foreach (var title in titles) {
+			if (title.ImperatorCountry?.IsImperialCult != true) {
+				continue;
+			}
+
+			var holderId = title.GetHolderId(ck3BookmarkDate);
+			if (holderId == "0" || markedHolderIds.Contains(holderId) || !TryGetValue(holderId, out var holder)) {
+				continue;
+			}
+
+			markedHolderIds.Add(holderId);
+			holder.History.AddFieldValue(ck3BookmarkDate, "effects", "effect",
+				new StringOfItem("{ set_variable = irtock3_imperial_cult_ruler }"));
+		}
+	}
 }

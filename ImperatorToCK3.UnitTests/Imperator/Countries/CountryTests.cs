@@ -152,6 +152,29 @@ public class CountryTests {
 		var tribalReader = new BufferedReader("government_key = tribal_federation");
 		var tribalCountry = Country.Parse(tribalReader, 3);
 		Assert.Equal(GovernmentType.tribal, tribalCountry.GovernmentType);
+
+		var imperialCultReader = new BufferedReader("government_key = imperial_cult");
+		var imperialCultCountry = Country.Parse(imperialCultReader, 4);
+		Assert.Equal(GovernmentType.monarchy, imperialCultCountry.GovernmentType);
+		Assert.True(imperialCultCountry.IsImperialCult);
+	}
+
+	[Fact]
+	public void IsImperialCultIsTrueForImperialCultGovernments() {
+		var imperialCult = Country.Parse(new BufferedReader("government_key = imperial_cult"), 1);
+		Assert.True(imperialCult.IsImperialCult);
+
+		var spartanImperialCult = Country.Parse(new BufferedReader("government_key = spartan_imperial_cult"), 2);
+		Assert.True(spartanImperialCult.IsImperialCult);
+	}
+
+	[Fact]
+	public void IsImperialCultIsFalseForOtherGovernments() {
+		Assert.False(Country.Parse(new BufferedReader("government_key = imperium"), 1).IsImperialCult);
+		Assert.False(Country.Parse(new BufferedReader("government_key = dictatorship"), 2).IsImperialCult);
+		Assert.False(Country.Parse(new BufferedReader("government_key = aristocratic_republic"), 3).IsImperialCult);
+		Assert.False(Country.Parse(new BufferedReader("government_key = tribal_federation"), 4).IsImperialCult);
+		Assert.False(Country.Parse(new BufferedReader(string.Empty), 5).IsImperialCult);
 	}
 	[Fact]
 	public void CorrectCountryRankIsReturned() {

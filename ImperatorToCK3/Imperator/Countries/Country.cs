@@ -48,6 +48,7 @@ internal sealed partial class Country : IIdentifiable<ulong> {
 	public CountryType CountryType { get; private set; } = CountryType.real;
 	public ulong? CapitalProvinceId { get; private set; }
 	public string? Government { get; private set; }
+	public bool IsImperialCult => Government is "imperial_cult" or "spartan_imperial_cult";
 	public GovernmentType GovernmentType { get; private set; } = GovernmentType.monarchy;
 	private readonly SortedSet<string> monarchyLaws = [];
 	private readonly SortedSet<string> republicLaws = [];

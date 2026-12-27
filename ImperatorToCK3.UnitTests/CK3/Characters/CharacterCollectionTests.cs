@@ -544,6 +544,121 @@ public class CharacterCollectionTests {
 	}
 
 	[Fact]
+	public void ImperialCultRulerIsMarkedAtBookmarkDate() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("imperial_cult_ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperial_cult");
+		empire.SetHolder(holder, bookmarkDate);
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+
+		AssertImperialCultMarker(holder, bookmarkDate, shouldBePresent: true);
+	}
+
+	[Fact]
+	public void NonImperialCultRulerIsNotMarked() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("regular_ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_regular");
+		empire.SetHolder(holder, bookmarkDate);
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperium");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+
+		AssertImperialCultMarker(holder, bookmarkDate, shouldBePresent: false);
+	}
+
+	[Fact]
+	public void ImperialCultMarkerIsAddedToBookmarkHolderInsteadOfPreviousRuler() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var previousRuler = new Character("previous_ruler", "Previous", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		var currentRuler = new Character("current_ruler", "Current", new Date(840, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(previousRuler);
+		characters.Add(currentRuler);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperial_cult");
+		empire.SetHolder(previousRuler, new Date(850, 1, 1));
+		empire.SetHolder(currentRuler, new Date(860, 1, 1));
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "spartan_imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+
+		AssertImperialCultMarker(previousRuler, bookmarkDate, shouldBePresent: false);
+		AssertImperialCultMarker(currentRuler, bookmarkDate, shouldBePresent: true);
+	}
+
+	[Fact]
+	public void ImperialCultMarkerIsAddedOnlyOnceWhenRulerHoldsMultipleImperialCultTitles() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("imperial_cult_ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperial_cult");
+		var kingdom = landedTitles.Add("k_imperial_cult");
+		empire.SetHolder(holder, bookmarkDate);
+		kingdom.SetHolder(holder, bookmarkDate);
+		var imperatorCountry1 = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry1, nameof(Country.Government), "imperial_cult");
+		var imperatorCountry2 = new Country(2) { Tag = "SPA" };
+		SetPrivateProperty(imperatorCountry2, nameof(Country.Government), "spartan_imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry1);
+		SetPrivateProperty(kingdom, nameof(Title.ImperatorCountry), imperatorCountry2);
+
+		characters.MarkImperialCultRulers(landedTitles, bookmarkDate);
+
+		var effectsField = holder.History.Fields["effects"];
+		var markerCount = effectsField.DateToEntriesDict.Values
+			.SelectMany(entries => entries)
+			.Count(entry => entry.Value.ToString()?.Contains("irtock3_imperial_cult_ruler", StringComparison.Ordinal) == true);
+		Assert.Equal(1, markerCount);
+	}
+
+	[Fact]
+	public void MarkImperialCultRulersIgnoresTitleWithoutHolder() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperial_cult");
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		Exception? exception = Record.Exception(() => characters.MarkImperialCultRulers(landedTitles, bookmarkDate));
+
+		Assert.Null(exception);
+	}
+
+	[Fact]
 	public void SuccessorMaleNamesFallBackToFatherCultureWhenOwnCultureHasNoMaleNames() {
 		Date ck3BookmarkDate = new(867, 1, 1);
 		Date irSaveDate = new(740, 1, 1);
@@ -782,6 +897,15 @@ public class CharacterCollectionTests {
 		SetPrivateProperty(term, nameof(ImperatorRulerTerm.StartDate), startDate);
 		SetPrivateProperty(term, nameof(ImperatorRulerTerm.Government), governmentId);
 		return term;
+	}
+
+	private static void AssertImperialCultMarker(Character character, Date date, bool shouldBePresent) {
+		var effectsField = character.History.Fields["effects"];
+		var matchingEffectCount = effectsField.DateToEntriesDict
+			.Where(pair => pair.Key == date)
+			.SelectMany(pair => pair.Value)
+			.Count(entry => entry.Value.ToString()?.Contains("set_variable = irtock3_imperial_cult_ruler", StringComparison.Ordinal) == true);
+		Assert.Equal(shouldBePresent ? 1 : 0, matchingEffectCount);
 	}
 
 	private static double ExtractVariableValue(string line) {
