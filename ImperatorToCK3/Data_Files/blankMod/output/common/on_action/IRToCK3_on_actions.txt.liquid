@@ -1656,6 +1656,7 @@ IRToCK3_game_start_after_lobby_onaction_effects = {
 				limit = {
 					has_variable = irtock3_ir_gov
 					is_independent_ruler = yes
+					is_landed = yes
 					OR = {
 						var:irtock3_ir_gov ?= flag:imperial_cult
 						var:irtock3_ir_gov ?= flag:spartan_imperial_cult
@@ -1675,6 +1676,7 @@ IRToCK3_game_start_after_lobby_onaction_effects = {
 							any_independent_ruler = {
 								NOT = { this = scope:imperial_cult_ruler }
 								faith = scope:imperial_cult_ruler.faith
+								is_landed = yes
 							}
 						}
 					}
