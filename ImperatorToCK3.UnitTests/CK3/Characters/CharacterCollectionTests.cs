@@ -543,6 +543,125 @@ public class CharacterCollectionTests {
 		Assert.Equal(expectedUnrest, unrestValue, precision: 5);
 	}
 
+	[Theory]
+	[InlineData("imperial_cult")]
+	[InlineData("spartan_imperial_cult")]
+	[InlineData("aristocratic_republic")]
+	[InlineData("despotic_monarchy")]
+	[InlineData("tribal_chiefdom")]
+	public void ImperatorGovernmentVariableIsSetOnRuler(string government) {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperator_country");
+		empire.SetHolder(holder, bookmarkDate);
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), government);
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
+
+		AssertGovernmentVariable(holder, bookmarkDate, government);
+	}
+
+	[Fact]
+	public void ImperatorGovernmentVariableIsNotAddedWhenGovernmentIsMissing() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperator_country");
+		empire.SetHolder(holder, bookmarkDate);
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
+
+		AssertGovernmentVariable(holder, bookmarkDate, expectedGovernment: null);
+	}
+
+	[Fact]
+	public void ImperatorGovernmentVariableIsAddedToBookmarkHolderInsteadOfPreviousRuler() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var previousRuler = new Character("previous_ruler", "Previous", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		var currentRuler = new Character("current_ruler", "Current", new Date(840, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(previousRuler);
+		characters.Add(currentRuler);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperator_country");
+		empire.SetHolder(previousRuler, new Date(850, 1, 1));
+		empire.SetHolder(currentRuler, new Date(860, 1, 1));
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "aristocratic_republic");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
+
+		AssertGovernmentVariable(previousRuler, bookmarkDate, expectedGovernment: null);
+		AssertGovernmentVariable(currentRuler, bookmarkDate, "aristocratic_republic");
+	}
+
+	[Fact]
+	public void ImperatorGovernmentVariableIsAddedOnlyOnceWhenRulerHoldsMultipleTitles() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+		var holder = new Character("ruler", "Ruler", new Date(800, 1, 1), characters) {
+			FromImperator = true
+		};
+		characters.Add(holder);
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperator_country");
+		var kingdom = landedTitles.Add("k_imperator_country");
+		empire.SetHolder(holder, bookmarkDate);
+		kingdom.SetHolder(holder, bookmarkDate);
+		var imperatorCountry1 = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry1, nameof(Country.Government), "imperial_cult");
+		var imperatorCountry2 = new Country(2) { Tag = "SPA" };
+		SetPrivateProperty(imperatorCountry2, nameof(Country.Government), "spartan_imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry1);
+		SetPrivateProperty(kingdom, nameof(Title.ImperatorCountry), imperatorCountry2);
+
+		characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate);
+
+		var effectsField = holder.History.Fields["effects"];
+		var variableCount = effectsField.DateToEntriesDict.Values
+			.SelectMany(entries => entries)
+			.Count(entry => entry.Value.ToString()?.Contains("irtock3_ir_gov", StringComparison.Ordinal) == true);
+		Assert.Equal(1, variableCount);
+	}
+
+	[Fact]
+	public void SetImperatorGovernmentVariablesIgnoresTitleWithoutHolder() {
+		var bookmarkDate = new Date(867, 1, 1);
+		var characters = new CharacterCollection();
+
+		var landedTitles = new Title.LandedTitles();
+		var empire = landedTitles.Add("e_imperator_country");
+		var imperatorCountry = new Country(1) { Tag = "ROM" };
+		SetPrivateProperty(imperatorCountry, nameof(Country.Government), "imperial_cult");
+		SetPrivateProperty(empire, nameof(Title.ImperatorCountry), imperatorCountry);
+
+		Exception? exception = Record.Exception(() => characters.SetImperatorGovernmentVariables(landedTitles, bookmarkDate));
+
+		Assert.Null(exception);
+	}
+
 	[Fact]
 	public void SuccessorMaleNamesFallBackToFatherCultureWhenOwnCultureHasNoMaleNames() {
 		Date ck3BookmarkDate = new(867, 1, 1);
@@ -782,6 +901,22 @@ public class CharacterCollectionTests {
 		SetPrivateProperty(term, nameof(ImperatorRulerTerm.StartDate), startDate);
 		SetPrivateProperty(term, nameof(ImperatorRulerTerm.Government), governmentId);
 		return term;
+	}
+
+	private static void AssertGovernmentVariable(Character character, Date date, string? expectedGovernment) {
+		const string variableName = "irtock3_ir_gov";
+		var effectsField = character.History.Fields["effects"];
+		var effectStrings = effectsField.DateToEntriesDict.TryGetValue(date, out var entries)
+			? entries.Select(entry => entry.Value.ToString() ?? string.Empty).ToArray()
+			: [];
+
+		if (expectedGovernment is null) {
+			Assert.DoesNotContain(effectStrings, effect => effect.Contains(variableName, StringComparison.Ordinal));
+			return;
+		}
+
+		var expectedEffect = $"set_variable = {{ name = {variableName} value = flag:{expectedGovernment} }}";
+		Assert.Single(effectStrings, effect => effect.Contains(expectedEffect, StringComparison.Ordinal));
 	}
 
 	private static double ExtractVariableValue(string line) {

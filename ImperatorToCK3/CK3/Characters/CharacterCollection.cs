@@ -1357,4 +1357,26 @@ internal sealed partial class CharacterCollection : ConcurrentIdObjectCollection
 			holder.History.AddFieldValue(ck3BookmarkDate, "effects", "effect", new StringOfItem(effectStr));
 		}
 	}
+
+	/// <summary>
+	/// Stores each ruler's Imperator government ID in the irtock3_ir_gov variable for the converter's game start script.
+	/// </summary>
+	internal void SetImperatorGovernmentVariables(Title.LandedTitles titles, Date ck3BookmarkDate) {
+		HashSet<string> handledHolderIds = new(StringComparer.Ordinal);
+		foreach (var title in titles) {
+			var government = title.ImperatorCountry?.Government;
+			if (string.IsNullOrEmpty(government)) {
+				continue;
+			}
+
+			var holderId = title.GetHolderId(ck3BookmarkDate);
+			if (holderId == "0" || handledHolderIds.Contains(holderId) || !TryGetValue(holderId, out var holder)) {
+				continue;
+			}
+
+			handledHolderIds.Add(holderId);
+			holder.History.AddFieldValue(ck3BookmarkDate, "effects", "effect",
+				new StringOfItem($"{{ set_variable = {{ name = irtock3_ir_gov value = flag:{government} }} }}"));
+		}
+	}
 }

@@ -1646,6 +1646,70 @@ IRToCK3_game_start_after_lobby_onaction_effects = {
 	effect = {
 		every_player = { trigger_event = welcome.1 } # This event so far just notifies the players of the game rules added by the converter, and any relevant mods to use
 
+		####################################
+		### Imperial Cult Temporal HoFs ###
+		####################################
+		# Rulers converted from an Imperator country with the Imperial Cult government
+		# become temporal Heads of Faith for their faith if they are its only independent ruler.
+		every_ruler = {
+			if = {
+				limit = {
+					has_variable = irtock3_ir_gov
+					is_independent_ruler = yes
+					is_landed = yes
+					OR = {
+						var:irtock3_ir_gov ?= flag:imperial_cult
+						var:irtock3_ir_gov ?= flag:spartan_imperial_cult
+					}
+					faith = {
+						has_doctrine = doctrine_no_head
+						NOT = { exists = religious_head_title }
+						NOT = {
+							any_faith_rite = { rite_has_tenet = tenet_pastoral_isolation }
+						}
+					}
+				}
+				save_scope_as = imperial_cult_ruler
+				if = {
+					limit = {
+						NOT = {
+							any_independent_ruler = {
+								NOT = { this = scope:imperial_cult_ruler }
+								faith = scope:imperial_cult_ruler.faith
+								is_landed = yes
+							}
+						}
+					}
+					faith = {
+						remove_doctrine = doctrine_no_head
+						add_doctrine = doctrine_temporal_head
+						if = {
+							limit = { has_doctrine = doctrine_theocracy_temporal }
+							remove_doctrine = doctrine_theocracy_temporal
+							add_doctrine = doctrine_theocracy_lay_clergy
+						}
+						if = {
+							limit = { has_doctrine = doctrine_clerical_succession_spiritual_fixed_appointment }
+							remove_doctrine = doctrine_clerical_succession_spiritual_fixed_appointment
+							add_doctrine = doctrine_clerical_succession_temporal_fixed_appointment
+						}
+						else_if = {
+							limit = { has_doctrine = doctrine_clerical_succession_spiritual_appointment }
+							remove_doctrine = doctrine_clerical_succession_spiritual_appointment
+							add_doctrine = doctrine_clerical_succession_temporal_appointment
+						}
+					}
+					set_up_dynamic_temporal_hof_title_effect = {
+						NEW_HOLDER = scope:imperial_cult_ruler
+					}
+				}
+			}
+			if = {
+				limit = { has_variable = irtock3_ir_gov }
+				remove_variable = irtock3_ir_gov
+			}
+		}
+
 		{% unless wtwsms or tfe %} # WtWSMS/TFE don't have playable East Asia yet.
 		##########################
 		## Dynastic Cycle Setup ##
